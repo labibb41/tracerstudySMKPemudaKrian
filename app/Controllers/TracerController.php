@@ -108,13 +108,12 @@ class TracerController extends BaseController
             $nisn      = trim((string) $this->request->getPost('nisn'));
             $responden = $this->db->table('responden')
                 ->where('nisn', $nisn)
-                ->where('tgl_lahir', $tglLahir)
                 ->get()
                 ->getRowArray();
 
             if ($peran === 'siswa') {
                 if (! $responden) {
-                    return $this->gagalLogin('Data siswa tidak ditemukan. Pastikan NISN dan tanggal lahir sesuai data sekolah.');
+                    return $this->gagalLogin('NISN tidak terdaftar pada data siswa sekolah.');
                 }
                 if ($responden['kategori'] !== 'siswa_aktif') {
                     return $this->gagalLogin('NISN tersebut terdaftar sebagai alumni. Silakan masuk melalui tab "Alumni".');
@@ -129,12 +128,17 @@ class TracerController extends BaseController
                 if ($responden['kategori'] !== 'alumni') {
                     return $this->gagalLogin('NISN tersebut terdaftar sebagai siswa aktif. Silakan masuk melalui tab "SMK".');
                 }
-                if ((int) $responden['tahun_lulus'] !== $tahunLulusBaru) {
+                if (! empty($responden['tahun_lulus']) && (int) $responden['tahun_lulus'] !== $tahunLulusBaru) {
                     return $this->gagalLogin(
                         'Login NISN hanya untuk lulusan tahun ' . $tahunLulusBaru . '. Anda tercatat lulus tahun '
                         . $responden['tahun_lulus'] . ', silakan gunakan "Login pakai NIK".'
                     );
                 }
+            }
+
+            // Jika tgl_lahir di database sudah ada, wajib cocok; jika masih NULL (import NISN+Nama saja), izinkan & simpan saat submit
+            if (! empty($responden['tgl_lahir']) && $responden['tgl_lahir'] !== $tglLahir) {
+                return $this->gagalLogin('Tanggal lahir tidak sesuai dengan data sekolah untuk NISN tersebut.');
             }
 
             $auth['nisn'] = $responden['nisn'];
@@ -144,7 +148,7 @@ class TracerController extends BaseController
             $responden = $this->db->table('responden')->where('nik', $nik)->get()->getRowArray();
 
             if ($responden) {
-                if ($responden['tgl_lahir'] !== $tglLahir) {
+                if (! empty($responden['tgl_lahir']) && $responden['tgl_lahir'] !== $tglLahir) {
                     return $this->gagalLogin('Tanggal lahir tidak sesuai dengan data NIK yang terdaftar.');
                 }
                 if ($responden['kategori'] !== 'alumni') {
@@ -230,8 +234,8 @@ class TracerController extends BaseController
             'auth'           => $auth,
             'responden'      => $responden,
             'jurusan'        => $this->db->table('jurusan')->orderBy('nama_jurusan')->get()->getResultArray(),
-            'opsiTahun'      => $this->opsiTahunLulus($auth),
-            'kunciTahun'     => $this->tahunLulusTerkunci($auth),
+            'opsiTahun'      => $this->opsiTahunLulus($auth, $responden),
+            'kunciTahun'     => $this->tahunLulusTerkunci($auth, $responden),
             'tahunSurvei'    => (int) date('Y'),
             'aspekUmpan'     => self::ASPEK_UMPAN_BALIK,
             'skalaUmpan'     => self::SKALA_UMPAN_BALIK,
@@ -252,9 +256,10 @@ class TracerController extends BaseController
             return redirect()->to('/tracer')->with('error', 'Kuesioner Anda untuk tahun ' . $tahunBerjalan . ' sudah tercatat sebelumnya.');
         }
 
-        $kunciTahun  = $this->tahunLulusTerkunci($auth);
-        $opsiTahun   = $this->opsiTahunLulus($auth);
-        $statusUtama = (string) $this->request->getPost('status_utama');
+        $respondenSaatIni = $this->muatDataResponden($auth);
+        $kunciTahun       = $this->tahunLulusTerkunci($auth, $respondenSaatIni);
+        $opsiTahun        = $this->opsiTahunLulus($auth, $respondenSaatIni);
+        $statusUtama      = (string) $this->request->getPost('status_utama');
 
         // --- Validasi Step 1: Data Lulusan & Aktivitas Utama ---
         $isSiswa = $auth['peran'] === 'siswa';
@@ -501,6 +506,11 @@ class TracerController extends BaseController
             'sumber_update'     => 'web',
             'updated_at'        => date('Y-m-d H:i:s'),
         ];
+
+        // Lengkapi tgl_lahir ke database jika sebelumnya NULL (import NISN+Nama saja)
+        if (! $auth['is_new'] && ! empty($respondenSaatIni['tgl_lahir_db_kosong'])) {
+            $dataResponden['tgl_lahir'] = $auth['tgl_lahir'];
+        }
 
         if ($isSiswa && $this->request->getPost('kelas') !== null) {
             $dataResponden['kelas'] = $this->nullIfEmpty($this->request->getPost('kelas'));
@@ -754,31 +764,44 @@ class TracerController extends BaseController
             ];
         }
 
-        return $this->db->table('responden r')
+        $row = $this->db->table('responden r')
             ->select('r.*, j.nama_jurusan, j.kode_jurusan')
-            ->join('jurusan j', 'j.id = r.id_jurusan')
+            ->join('jurusan j', 'j.id = r.id_jurusan', 'left')
             ->where('r.nisn', $auth['nisn'])
             ->get()
             ->getRowArray();
+
+        if ($row && empty($row['tgl_lahir'])) {
+            $row['tgl_lahir_db_kosong'] = true;
+            $row['tgl_lahir']           = $auth['tgl_lahir'];
+        }
+
+        return $row;
     }
 
-    private function tahunLulusTerkunci(array $auth): bool
+    private function tahunLulusTerkunci(array $auth, ?array $responden = null): bool
     {
+        if ($responden !== null && empty($responden['tahun_lulus'])) {
+            return false;
+        }
+
         return $auth['peran'] === 'siswa' || $auth['metode'] === 'nisn';
     }
 
     /**
      * @return list<int>
      */
-    private function opsiTahunLulus(array $auth): array
+    private function opsiTahunLulus(array $auth, ?array $responden = null): array
     {
+        $tahunSekarang = (int) date('Y');
+
         if ($auth['peran'] === 'siswa') {
-            return [];
+            return range($tahunSekarang, $tahunSekarang + 3);
         }
 
         $akhir = $this->tahunLulusBaru();
 
-        if ($auth['metode'] === 'nisn') {
+        if ($auth['metode'] === 'nisn' && $responden !== null && ! empty($responden['tahun_lulus'])) {
             return [$akhir];
         }
 

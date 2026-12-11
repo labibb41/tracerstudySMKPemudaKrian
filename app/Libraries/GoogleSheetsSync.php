@@ -377,7 +377,7 @@ class GoogleSheetsSync
     {
         $r = $this->db->table('responden r')
             ->select('r.*, j.nama_jurusan')
-            ->join('jurusan j', 'j.id = r.id_jurusan')
+            ->join('jurusan j', 'j.id = r.id_jurusan', 'left')
             ->where('r.nisn', $nisn)
             ->get()
             ->getRowArray();
@@ -403,7 +403,7 @@ class GoogleSheetsSync
         $j = $this->db->table('tracer_jawaban t')
             ->select('t.*, r.nama_lengkap, r.kategori, r.tahun_lulus, r.kelas, r.no_wa, j.nama_jurusan')
             ->join('responden r', 'r.nisn = t.nisn')
-            ->join('jurusan j', 'j.id = r.id_jurusan')
+            ->join('jurusan j', 'j.id = r.id_jurusan', 'left')
             ->where('t.nisn', $nisn)
             ->where('t.tahun_survei', $tahun)
             ->get()

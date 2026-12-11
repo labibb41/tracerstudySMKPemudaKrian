@@ -89,7 +89,7 @@ class AdminBkkController extends BaseController
         $rekapRows = $this->db->table('tracer_jawaban t')
             ->select('t.*, r.nama_lengkap, r.kategori, r.tahun_lulus, r.kelas, r.no_wa, j.nama_jurusan')
             ->join('responden r', 'r.nisn = t.nisn')
-            ->join('jurusan j', 'j.id = r.id_jurusan')
+            ->join('jurusan j', 'j.id = r.id_jurusan', 'left')
             ->where('t.tahun_survei', $tahun)
             ->orderBy('t.created_at', 'DESC')
             ->limit(100)
