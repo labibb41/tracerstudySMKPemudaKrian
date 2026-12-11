@@ -149,7 +149,7 @@ class TracerController extends BaseController
 
             if ($responden) {
                 if (! empty($responden['tgl_lahir']) && $responden['tgl_lahir'] !== $tglLahir) {
-                    return $this->gagalLogin('Tanggal lahir tidak sesuai dengan data NIK yang terdaftar.');
+                    return $this->gagalLogin('Tanggal lahir ti)dak sesuai dengan data NIK yang terdaftar.');
                 }
                 if ($responden['kategori'] !== 'alumni') {
                     return $this->gagalLogin('NIK tersebut terdaftar sebagai siswa aktif. Silakan masuk melalui tab "SMK".');

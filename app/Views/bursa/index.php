@@ -22,16 +22,24 @@ $lokasiList  = $lokasiList ?? [];
         }
         .fw-800 { font-weight: 800; }
         .loker-card {
-            border: 1px solid #e2e8f0; border-radius: .95rem; overflow: hidden; background: #fff;
-            box-shadow: 0 6px 20px rgba(15, 23, 42, .05);
+            border: 1px solid #e2e8f0; border-radius: .85rem; overflow: hidden; background: #fff;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, .05);
             transition: transform .18s ease, box-shadow .18s ease;
         }
-        .loker-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(19, 48, 107, .10); }
+        .loker-card:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(19, 48, 107, .10); }
         .poster-wrap {
-            position: relative; width: 100%; aspect-ratio: 3 / 4; background: #0f172a; overflow: hidden;
+            position: relative; width: 100%; height: 145px; background: #0f172a; overflow: hidden; cursor: pointer;
+        }
+        @media (min-width: 992px) {
+            .poster-wrap { height: 170px; }
         }
         .poster-wrap img { width: 100%; height: 100%; object-fit: contain; transition: transform .25s ease; }
-        .poster-wrap:hover img { transform: scale(1.02); }
+        .poster-wrap:hover img { transform: scale(1.03); }
+        .syarat-clamp {
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+            overflow: hidden; line-height: 1.4; min-height: 2.8em;
+        }
+        .btn-lamar-row .btn { font-size: .75rem; padding: .35rem .5rem; flex: 1 1 0; white-space: nowrap; }
         .blur-locked { filter: blur(8px); user-select: none; pointer-events: none; }
         .lock-overlay {
             position: absolute; inset: 0; background: rgba(20, 28, 47, .62);
@@ -49,7 +57,6 @@ $lokasiList  = $lokasiList ?? [];
 <?= view('tracer/_header_sekolah', [
     'tahunSurvei' => $tahunSurvei,
     'fullWidth'   => true,
-    'rightText'   => $unlocked ? ($namaAkses ?: 'Akses Terbuka') : 'Mode Preview',
 ]) ?>
 
 <main class="container-fluid px-3 px-lg-5 py-4">
@@ -137,88 +144,96 @@ $lokasiList  = $lokasiList ?? [];
         </div>
     </div>
 
-    <!-- Grid Kartu Lowongan Full-Width (1 / 2 / 3 / 4 kolom responsif) -->
-    <div class="row g-4" id="gridLoker">
+    <!-- Grid Kartu Lowongan Kompak (2 kolom di HP, 3 di Tablet, 5 sejajar di Laptop/Desktop) -->
+    <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 row-cols-xl-5 g-2 g-md-3" id="gridLoker">
         <?php foreach ($lowongan as $item) : ?>
-            <div class="col-12 col-sm-6 col-lg-4 col-xl-3 loker-col"
+            <div class="col loker-col"
                  data-search="<?= esc(strtolower($item['judul_posisi'] . ' ' . $item['nama_perusahaan'] . ' ' . $item['lokasi'] . ' ' . $item['deskripsi_syarat'])) ?>"
                  data-jurusan="<?= esc($item['kategori_jurusan']) ?>"
                  data-lokasi="<?= esc($item['lokasi']) ?>">
                 <div class="loker-card h-100 d-flex flex-column">
-                    <div class="poster-wrap">
+                    <div class="poster-wrap <?= $unlocked ? 'btn-detail' : '' ?>"
+                         <?php if ($unlocked) : ?>
+                             data-title="<?= esc($item['judul_posisi']) ?>"
+                             data-company="<?= esc($item['nama_perusahaan']) ?>"
+                             data-lokasi="<?= esc($item['lokasi']) ?>"
+                             data-gaji="<?= esc($item['gaji'] ?? '-') ?>"
+                             data-jurusan="<?= esc($item['kategori_jurusan']) ?>"
+                             data-pend="<?= esc($item['pendidikan_min'] ?? '-') ?>"
+                             data-syarat="<?= esc($item['deskripsi_syarat']) ?>"
+                             data-wa="<?= esc($item['kontak_wa'] ?? '') ?>"
+                             data-link="<?= esc($item['link_lamar'] ?? '') ?>"
+                             data-email="<?= esc($item['email_lamar'] ?? '') ?>"
+                             data-img="<?= ! empty($item['poster_gambar']) ? base_url($item['poster_gambar']) : '' ?>"
+                         <?php endif; ?>>
                         <?php if (! empty($item['poster_gambar'])) : ?>
                             <img src="<?= base_url($item['poster_gambar']) ?>" alt="<?= esc($item['judul_posisi']) ?>"
                                  class="<?= $unlocked ? '' : 'blur-locked' ?>">
                         <?php else : ?>
                             <div class="w-100 h-100 d-flex align-items-center justify-content-center text-white-50">
-                                <i class="bi bi-building fs-1"></i>
+                                <i class="bi bi-building fs-2"></i>
                             </div>
                         <?php endif; ?>
 
                         <?php if (! $unlocked) : ?>
                             <div class="lock-overlay">
-                                <i class="bi bi-lock-fill fs-2 text-warning mb-2"></i>
-                                <div class="fw-bold small">Poster &amp; Kontak Terkunci</div>
-                                <small class="opacity-75">Isi Study Tracer untuk membuka</small>
+                                <i class="bi bi-lock-fill fs-4 text-warning mb-1"></i>
+                                <div class="fw-bold" style="font-size:.75rem;">Terkunci</div>
                             </div>
-                        <?php elseif (! empty($item['poster_gambar'])) : ?>
-                            <button type="button" class="btn btn-sm btn-light position-absolute bottom-0 end-0 m-2 shadow-sm btn-zoom"
-                                    data-img="<?= base_url($item['poster_gambar']) ?>"
-                                    data-title="<?= esc($item['judul_posisi'] . ' - ' . $item['nama_perusahaan']) ?>">
-                                <i class="bi bi-arrows-fullscreen me-1"></i> Perbesar
-                            </button>
+                        <?php else : ?>
+                            <span class="badge bg-dark bg-opacity-75 position-absolute bottom-0 end-0 m-1" style="font-size:.68rem;">
+                                <i class="bi bi-arrows-fullscreen me-1"></i>Detail
+                            </span>
                         <?php endif; ?>
                     </div>
 
-                    <div class="p-3 d-flex flex-column flex-grow-1">
-                        <div class="d-flex flex-wrap gap-1 mb-2">
-                            <span class="badge text-bg-primary"><?= esc($item['kategori_jurusan']) ?></span>
-                            <?php if (! empty($item['pendidikan_min'])) : ?>
-                                <span class="badge text-bg-light border text-secondary"><?= esc($item['pendidikan_min']) ?></span>
-                            <?php endif; ?>
+                    <div class="p-2 p-md-3 d-flex flex-column flex-grow-1">
+                        <div class="mb-1">
+                            <span class="badge text-bg-primary text-truncate mw-100" style="font-size:.68rem;"><?= esc($item['kategori_jurusan']) ?></span>
                         </div>
 
-                        <h5 class="fw-bold mb-1 fs-6" style="color:#13306b;"><?= esc($item['judul_posisi']) ?></h5>
-                        <div class="fw-semibold text-dark small mb-2"><?= esc($item['nama_perusahaan']) ?></div>
+                        <h6 class="fw-bold mb-0 text-truncate" style="color:#13306b; font-size:.88rem;" title="<?= esc($item['judul_posisi']) ?>">
+                            <?= esc($item['judul_posisi']) ?>
+                        </h6>
+                        <div class="fw-semibold text-dark text-truncate mb-1" style="font-size:.78rem;" title="<?= esc($item['nama_perusahaan']) ?>">
+                            <?= esc($item['nama_perusahaan']) ?>
+                        </div>
 
-                        <div class="small text-muted mb-2">
-                            <div><i class="bi bi-geo-alt-fill text-danger me-1"></i> <?= esc($item['lokasi']) ?></div>
-                            <?php if (! empty($item['gaji'])) : ?>
-                                <div><i class="bi bi-cash-stack text-success me-1"></i> <?= esc($item['gaji']) ?></div>
-                            <?php endif; ?>
+                        <div class="text-muted text-truncate mb-2" style="font-size:.73rem;" title="<?= esc($item['lokasi']) ?>">
+                            <i class="bi bi-geo-alt-fill text-danger me-1"></i><?= esc($item['lokasi']) ?>
                         </div>
 
                         <?php if ($unlocked) : ?>
-                            <div class="small text-secondary border-top pt-2 mb-3" style="white-space: pre-line; line-height:1.5;">
-                                <?= esc($item['deskripsi_syarat']) ?>
+                            <div class="text-secondary border-top pt-2 mb-2 syarat-clamp" style="font-size:.74rem;">
+                                <?= esc(str_replace(["\r\n", "\n"], ' • ', $item['deskripsi_syarat'])) ?>
                             </div>
 
-                            <div class="mt-auto d-grid gap-2">
+                            <div class="mt-auto d-flex flex-wrap gap-1 btn-lamar-row">
                                 <?php if (! empty($item['kontak_wa'])) : ?>
                                     <a href="https://wa.me/<?= esc($item['kontak_wa']) ?>?text=<?= rawurlencode('Halo, saya alumni/siswa SMK Pemuda Krian bermaksud melamar posisi ' . $item['judul_posisi']) ?>"
-                                       target="_blank" rel="noopener" class="btn btn-success btn-sm fw-semibold">
-                                        <i class="bi bi-whatsapp me-1"></i> Lamar via WhatsApp
+                                       target="_blank" rel="noopener" class="btn btn-success fw-semibold" title="Lamar via WhatsApp">
+                                        <i class="bi bi-whatsapp"></i> WA
                                     </a>
                                 <?php endif; ?>
                                 <?php if (! empty($item['link_lamar'])) : ?>
-                                    <a href="<?= esc($item['link_lamar']) ?>" target="_blank" rel="noopener" class="btn btn-navy btn-sm">
-                                        <i class="bi bi-box-arrow-up-right me-1"></i> Lamar via Link Karir
+                                    <a href="<?= esc($item['link_lamar']) ?>" target="_blank" rel="noopener" class="btn btn-navy" title="Lamar via Website">
+                                        <i class="bi bi-box-arrow-up-right"></i> Link
                                     </a>
                                 <?php endif; ?>
                                 <?php if (! empty($item['email_lamar'])) : ?>
                                     <a href="mailto:<?= esc($item['email_lamar']) ?>?subject=<?= rawurlencode('Lamaran ' . $item['judul_posisi'] . ' - Alumni SMK Pemuda Krian') ?>"
-                                       class="btn btn-outline-primary btn-sm">
-                                        <i class="bi bi-envelope me-1"></i> <?= esc($item['email_lamar']) ?>
+                                       class="btn btn-outline-primary" title="<?= esc($item['email_lamar']) ?>">
+                                        <i class="bi bi-envelope"></i> Email
                                     </a>
                                 <?php endif; ?>
                             </div>
                         <?php else : ?>
-                            <div class="small text-secondary border-top pt-2 mb-3 blur-locked">
-                                Persyaratan lengkap, kontak WhatsApp HRD, serta tautan pendaftaran resmi tersedia setelah mengisi Study Tracer.
+                            <div class="text-secondary border-top pt-2 mb-2 blur-locked syarat-clamp" style="font-size:.74rem;">
+                                Persyaratan &amp; kontak HRD tersedia setelah mengisi Study Tracer.
                             </div>
                             <div class="mt-auto">
-                                <button type="button" class="btn btn-gold btn-sm w-100" data-bs-toggle="modal" data-bs-target="#modalGateTracer">
-                                    <i class="bi bi-lock-fill me-1"></i> Buka Info &amp; Cara Lamar
+                                <button type="button" class="btn btn-gold btn-sm w-100 py-1" style="font-size:.76rem;" data-bs-toggle="modal" data-bs-target="#modalGateTracer">
+                                    <i class="bi bi-lock-fill me-1"></i> Buka
                                 </button>
                             </div>
                         <?php endif; ?>
@@ -276,16 +291,31 @@ $lokasiList  = $lokasiList ?? [];
 </div>
 <?php endif; ?>
 
-<!-- Modal Lightbox Poster -->
+<!-- Modal Detail & Poster Full -->
 <div class="modal fade" id="modalPoster" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
-        <div class="modal-content border-0 bg-dark text-white">
-            <div class="modal-header border-secondary py-2">
-                <h6 class="modal-title fw-semibold" id="modalPosterTitle">Poster Lowongan</h6>
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header text-white py-2" style="background:#13306b;">
+                <h6 class="modal-title fw-bold" id="modalPosterTitle">Detail Lowongan</h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
             </div>
-            <div class="modal-body text-center p-2">
-                <img src="" id="modalPosterImg" class="img-fluid rounded" style="max-height: 85vh;" alt="Poster Lowongan">
+            <div class="modal-body p-3 p-md-4">
+                <div class="row g-3 align-items-start">
+                    <div class="col-md-6 text-center bg-dark rounded p-2" id="modalPosterImgWrap">
+                        <img src="" id="modalPosterImg" class="img-fluid rounded" style="max-height: 68vh;" alt="Poster Lowongan">
+                    </div>
+                    <div class="col-md-6 small d-flex flex-column" id="modalPosterInfo">
+                        <div class="fw-bold fs-6 text-dark mb-1" id="mCompany"></div>
+                        <div class="text-muted mb-2" id="mLokasi"></div>
+                        <div class="mb-2"><span class="badge text-bg-primary me-1" id="mJurusan"></span><span class="badge text-bg-light border text-dark" id="mPend"></span></div>
+                        <div class="mb-3 text-success fw-semibold" id="mGaji"></div>
+                        <div class="border-top pt-3 mb-3 flex-grow-1">
+                            <div class="fw-bold text-dark mb-2">Persyaratan &amp; Kualifikasi:</div>
+                            <ul class="list-unstyled mb-0 text-secondary" id="mSyarat" style="text-align: justify; line-height: 1.6;"></ul>
+                        </div>
+                        <div class="border-top pt-3 d-grid gap-2" id="mActions"></div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -304,10 +334,68 @@ document.addEventListener('DOMContentLoaded', function () {
     const posterModalEl = document.getElementById('modalPoster');
     if (posterModalEl) {
         const posterModal = new bootstrap.Modal(posterModalEl);
-        document.querySelectorAll('.btn-zoom').forEach(btn => {
-            btn.addEventListener('click', function () {
-                document.getElementById('modalPosterImg').src = this.dataset.img;
-                document.getElementById('modalPosterTitle').textContent = this.dataset.title;
+        document.querySelectorAll('.btn-detail').forEach(el => {
+            el.addEventListener('click', function () {
+                const d = this.dataset;
+                document.getElementById('modalPosterTitle').textContent = d.title;
+                document.getElementById('mCompany').textContent = d.company;
+                document.getElementById('mLokasi').innerHTML = '<i class="bi bi-geo-alt-fill text-danger me-1"></i>' + d.lokasi;
+                document.getElementById('mJurusan').textContent = d.jurusan;
+                document.getElementById('mPend').textContent = d.pend;
+                document.getElementById('mGaji').innerHTML = '<i class="bi bi-cash-stack me-1"></i>' + d.gaji;
+
+                // Format syarat per baris menjadi daftar poin yang rapi dan rata
+                const syaratEl = document.getElementById('mSyarat');
+                syaratEl.innerHTML = '';
+                (d.syarat || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean).forEach(line => {
+                    const li = document.createElement('li');
+                    li.className = 'd-flex align-items-start gap-2 mb-1';
+                    const icon = document.createElement('i');
+                    icon.className = 'bi bi-check-circle-fill text-success mt-1 flex-shrink-0';
+                    const span = document.createElement('span');
+                    span.textContent = line;
+                    li.appendChild(icon);
+                    li.appendChild(span);
+                    syaratEl.appendChild(li);
+                });
+
+                // Tombol lamaran di dalam modal detail
+                const actionsEl = document.getElementById('mActions');
+                actionsEl.innerHTML = '';
+                if (d.wa) {
+                    const a = document.createElement('a');
+                    a.href = 'https://wa.me/' + encodeURIComponent(d.wa) + '?text=' + encodeURIComponent('Halo, saya alumni/siswa SMK Pemuda Krian bermaksud melamar posisi ' + d.title);
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.className = 'btn btn-success btn-sm fw-semibold';
+                    a.innerHTML = '<i class="bi bi-whatsapp me-1"></i> Lamar via WhatsApp';
+                    actionsEl.appendChild(a);
+                }
+                if (d.link) {
+                    const a = document.createElement('a');
+                    a.href = d.link;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.className = 'btn btn-navy btn-sm';
+                    a.innerHTML = '<i class="bi bi-box-arrow-up-right me-1"></i> Lamar via Link Karir';
+                    actionsEl.appendChild(a);
+                }
+                if (d.email) {
+                    const a = document.createElement('a');
+                    a.href = 'mailto:' + encodeURIComponent(d.email) + '?subject=' + encodeURIComponent('Lamaran ' + d.title + ' - Alumni SMK Pemuda Krian');
+                    a.className = 'btn btn-outline-primary btn-sm';
+                    a.innerHTML = '<i class="bi bi-envelope me-1"></i> Lamar via Email (' + d.email + ')';
+                    actionsEl.appendChild(a);
+                }
+
+                const imgWrap = document.getElementById('modalPosterImgWrap');
+                const imgEl   = document.getElementById('modalPosterImg');
+                if (d.img) {
+                    imgEl.src = d.img;
+                    imgWrap.classList.remove('d-none');
+                } else {
+                    imgWrap.classList.add('d-none');
+                }
                 posterModal.show();
             });
         });

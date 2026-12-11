@@ -28,7 +28,7 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
 <?= view('tracer/_header_sekolah', [
     'tahunSurvei' => $tahunSurvei,
     'maxWidth'    => '1180px',
-    'rightText'   => $user['nama_lengkap'] . ' (' . $user['role'] . ')',
+    'rightText'   => $user['nama_lengkap'],
 ]) ?>
 
 <main class="container-fluid px-3 px-md-4 px-lg-5 py-4">

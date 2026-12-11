@@ -1,6 +1,6 @@
 <?php
 $isSiswa    = $responden['kategori'] === 'siswa_aktif';
-$namaTampil = $responden['nama_lengkap'] !== '' ? $responden['nama_lengkap'] : 'Responden (' . ($auth['nik'] ?? '') . ')';
+$namaTampil = $responden['nama_lengkap'] !== '' ? $responden['nama_lengkap'] : 'Alumni SMK';
 ?>
 <!DOCTYPE html>
 <html lang="id">

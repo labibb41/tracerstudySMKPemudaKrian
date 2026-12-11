@@ -33,7 +33,7 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
             <div class="card border-0 shadow-sm p-2" style="border-radius:1rem;">
                 <div class="card-body p-4">
                     <div class="text-center mb-4">
-                        <span class="badge text-bg-warning mb-2">Role: Admin BKK / Operator</span>
+                        <span class="badge text-bg-warning mb-2">Portal Pengelola BKK</span>
                         <h4 class="fw-bold mb-1" style="color:#13306b;">Login Pengelola BKK</h4>
                         <p class="small text-muted mb-0">Kelola lowongan kerja &amp; pantau rekap Tracer Study.</p>
                     </div>
