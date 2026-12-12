@@ -181,7 +181,7 @@ class App extends BaseConfig
      *
      * @var array<string, string>
      */
-    public array $proxyIPs = [];
+    public array $proxyIPs = ['127.0.0.1' => 'X-Forwarded-For']; // tunnel dev (ngrok) -> IP asli pengunjung
 
     /**
      * --------------------------------------------------------------------------
@@ -205,11 +205,13 @@ class App extends BaseConfig
     {
         parent::__construct();
 
-        // Sesuaikan baseURL secara dinamis agar bekerja di localhost maupun tunnel (ngrok)
-        if (! empty($_SERVER['HTTP_HOST'])) {
-            $proto = $_SERVER['HTTP_X_FORWARDED_PROTO']
-                ?? ((! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http');
-            $this->baseURL = $proto . '://' . $_SERVER['HTTP_HOST'] . '/';
+        // baseURL dinamis HANYA untuk host yang dikenal (localhost & tunnel ngrok).
+        // Host lain (mis. domain produksi) memakai app.baseURL dari .env -> mencegah Host Header Injection.
+        $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        if ($host !== '' && preg_match('/^(localhost|127\.0\.0\.1)(:\d{2,5})?$|^[a-z0-9-]+\.ngrok-free\.(dev|app)$|^[a-z0-9-]+\.ngrok\.(io|app|dev)$/', $host)) {
+            $https = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+            $this->baseURL = ($https ? 'https' : 'http') . '://' . $host . '/';
         }
     }
 }

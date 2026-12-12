@@ -13,7 +13,9 @@ use CodeIgniter\Database\BaseConnection;
  */
 class AdminBkkController extends BaseController
 {
-    private const SESSION_USER = 'bkk_user';
+    private const SESSION_USER    = 'bkk_user';
+    private const REMEMBER_COOKIE = 'bkk_remember';
+    private const REMEMBER_TTL    = 2592000; // 30 hari
 
     protected BaseConnection $db;
 
@@ -24,7 +26,7 @@ class AdminBkkController extends BaseController
 
     public function login()
     {
-        if (session()->has(self::SESSION_USER)) {
+        if (session()->has(self::SESSION_USER) || $this->pulihkanRemember()) {
             return redirect()->to('/admin/bursa-karir');
         }
 
@@ -38,29 +40,46 @@ class AdminBkkController extends BaseController
         $username = trim((string) $this->request->getPost('username'));
         $password = (string) $this->request->getPost('password');
 
+        // Anti brute-force: per IP dan per username
+        if (! $this->lajuAman('admin-ip|' . $this->request->getIPAddress(), 20, 600)
+            || ! $this->lajuAman('admin-user|' . strtolower($username), 6, 600)) {
+            return redirect()->to('/admin/login')->with('error', 'Terlalu banyak percobaan login. Coba lagi dalam 10 menit.');
+        }
+
         if ($username === '' || $password === '') {
-            return redirect()->back()->withInput()->with('error', 'Username dan password wajib diisi.');
+            return redirect()->to('/admin/login')->with('error', 'Username dan password wajib diisi.')->with('username_lama', $username);
         }
 
         $user = $this->db->table('users')->where('username', $username)->get()->getRowArray();
 
         if (! $user || ! password_verify($password, $user['password_hash'])) {
-            return redirect()->back()->withInput()->with('error', 'Username atau password salah.');
+            return redirect()->to('/admin/login')->with('error', 'Username atau password salah.')->with('username_lama', $username);
         }
 
+        session()->regenerate(); // cegah session fixation
+        $this->mulaiSesiAdmin($user);
+
+        if ($this->request->getPost('remember') === '1') {
+            $this->setRememberCookie($user);
+        }
+
+        return redirect()->to('/admin/bursa-karir');
+    }
+
+    private function mulaiSesiAdmin(array $user): void
+    {
         session()->set(self::SESSION_USER, [
             'id'           => (int) $user['id'],
             'username'     => $user['username'],
             'nama_lengkap' => $user['nama_lengkap'],
             'role'         => $user['role'],
         ]);
-
-        return redirect()->to('/admin/bursa-karir');
     }
 
     public function logout()
     {
         session()->remove(self::SESSION_USER);
+        $this->hapusRememberCookie();
 
         return redirect()->to('/admin/login')->with('success', 'Anda telah keluar dari panel BKK.');
     }
@@ -87,7 +106,7 @@ class AdminBkkController extends BaseController
         ];
 
         $rekapRows = $this->db->table('tracer_jawaban t')
-            ->select('t.*, r.nama_lengkap, r.kategori, r.tahun_lulus, r.kelas, r.no_wa, j.nama_jurusan')
+            ->select('t.*, r.nik, r.nama_lengkap, r.jenis_kelamin, r.kategori, r.tahun_lulus, r.kelas, r.no_wa, r.email, r.provinsi, r.kabupaten, j.nama_jurusan')
             ->join('responden r', 'r.nisn = t.nisn')
             ->join('jurusan j', 'j.id = r.id_jurusan', 'left')
             ->where('t.tahun_survei', $tahun)
@@ -100,6 +119,7 @@ class AdminBkkController extends BaseController
         $rekapTracer = [];
         foreach ($rekapRows as $r) {
             $r['keterangan_hasil'] = $sync->formatKeteranganHasil($r);
+            $r['detail_lengkap']   = $sync->ambilDetailRekapLengkap($r);
             $rekapTracer[]         = $r;
         }
 
@@ -131,7 +151,7 @@ class AdminBkkController extends BaseController
             'gaji'             => ['label' => 'Gaji / Benefit', 'rules' => 'permit_empty|max_length[100]'],
             'deskripsi_syarat' => ['label' => 'Persyaratan', 'rules' => 'required|string'],
             'kontak_wa'        => ['label' => 'Nomor WhatsApp HRD', 'rules' => 'permit_empty|max_length[30]'],
-            'link_lamar'       => ['label' => 'Link Pendaftaran', 'rules' => 'permit_empty|valid_url_strict|max_length[255]'],
+            'link_lamar'       => ['label' => 'Link Pendaftaran', 'rules' => 'permit_empty|valid_url_strict[https,http]|max_length[255]'],
             'email_lamar'      => ['label' => 'Email HRD', 'rules' => 'permit_empty|valid_email|max_length[100]'],
             'status'           => ['label' => 'Status', 'rules' => 'required|in_list[aktif,tutup]'],
         ];
@@ -140,7 +160,7 @@ class AdminBkkController extends BaseController
         if ($filePoster && $filePoster->getError() !== UPLOAD_ERR_NO_FILE) {
             $rules['poster_gambar'] = [
                 'label' => 'Poster Loker',
-                'rules' => 'uploaded[poster_gambar]|is_image[poster_gambar]|mime_in[poster_gambar,image/jpg,image/jpeg,image/png,image/webp]|max_size[poster_gambar,3072]',
+                'rules' => 'uploaded[poster_gambar]|is_image[poster_gambar]|ext_in[poster_gambar,jpg,jpeg,png,webp]|mime_in[poster_gambar,image/jpg,image/jpeg,image/png,image/webp]|max_size[poster_gambar,3072]',
             ];
         }
 
@@ -153,6 +173,11 @@ class AdminBkkController extends BaseController
             $wa = '62' . substr($wa, 1);
         }
 
+        $gajiPilih = trim((string) $this->request->getPost('gaji'));
+        $gajiFinal = $gajiPilih === 'Lainnya'
+            ? $this->nullIfEmpty($this->request->getPost('gaji_lainnya'))
+            : ($gajiPilih !== '' ? $gajiPilih : null);
+
         $now  = date('Y-m-d H:i:s');
         $data = [
             'judul_posisi'     => trim((string) $this->request->getPost('judul_posisi')),
@@ -160,7 +185,7 @@ class AdminBkkController extends BaseController
             'lokasi'           => trim((string) $this->request->getPost('lokasi')),
             'kategori_jurusan' => trim((string) $this->request->getPost('kategori_jurusan')),
             'pendidikan_min'   => $this->nullIfEmpty($this->request->getPost('pendidikan_min')),
-            'gaji'             => $this->nullIfEmpty($this->request->getPost('gaji')),
+            'gaji'             => $gajiFinal,
             'deskripsi_syarat' => trim((string) $this->request->getPost('deskripsi_syarat')),
             'kontak_wa'        => $wa !== '' ? $wa : null,
             'link_lamar'       => $this->nullIfEmpty($this->request->getPost('link_lamar')),
@@ -236,6 +261,17 @@ class AdminBkkController extends BaseController
         $webhookUrl = trim((string) $this->request->getPost('webhook_url'));
         $secret     = trim((string) $this->request->getPost('sync_secret'));
 
+        // Hanya izinkan domain Google resmi (cegah SSRF & javascript: URL)
+        if ($sheetUrl !== '' && ! $this->urlDomainResmi($sheetUrl, ['docs.google.com'])) {
+            return redirect()->to('/admin/bursa-karir')->with('error', 'Link Spreadsheet harus berupa https://docs.google.com/spreadsheets/...');
+        }
+        if ($webhookUrl !== '' && ! $this->urlDomainResmi($webhookUrl, ['script.google.com'])) {
+            return redirect()->to('/admin/bursa-karir')->with('error', 'URL Web App harus berupa https://script.google.com/macros/s/.../exec');
+        }
+        if ($secret !== '' && strlen($secret) < 12) {
+            return redirect()->to('/admin/bursa-karir')->with('error', 'Sync Secret minimal 12 karakter agar tidak mudah ditebak.');
+        }
+
         $this->db->table('pengaturan_sync')->where('id', 1)->update([
             'spreadsheet_url' => $sheetUrl !== '' ? $sheetUrl : null,
             'webhook_url'     => $webhookUrl !== '' ? $webhookUrl : null,
@@ -253,7 +289,9 @@ class AdminBkkController extends BaseController
 
         $res = (new GoogleSheetsSync($this->db))->pullFromSheets();
 
-        return redirect()->to('/admin/bursa-karir')->with($res['ok'] ? 'success' : 'error', $res['message']);
+        return redirect()->to('/admin/bursa-karir#rekap')
+            ->with('active_tab', 'rekap')
+            ->with($res['ok'] ? 'success' : 'error', $res['message']);
     }
 
     public function syncPushAll()
@@ -264,7 +302,9 @@ class AdminBkkController extends BaseController
 
         $res = (new GoogleSheetsSync($this->db))->pushAll();
 
-        return redirect()->to('/admin/bursa-karir')->with($res['ok'] ? 'success' : 'error', $res['message']);
+        return redirect()->to('/admin/bursa-karir#rekap')
+            ->with('active_tab', 'rekap')
+            ->with($res['ok'] ? 'success' : 'error', $res['message']);
     }
 
     public function exportCsv(string $tab)
@@ -307,9 +347,9 @@ class AdminBkkController extends BaseController
         $fh = fopen('php://temp', 'r+');
         fwrite($fh, "\xEF\xBB\xBF");
         if ($rows !== []) {
-            fputcsv($fh, array_keys($rows[0]));
+            fputcsv($fh, array_keys($rows[0]), ',', '"', '\\');
             foreach ($rows as $row) {
-                fputcsv($fh, $row);
+                fputcsv($fh, $row, ',', '"', '\\');
             }
         } else {
             fputcsv($fh, ['Info']);
@@ -330,6 +370,10 @@ class AdminBkkController extends BaseController
      */
     private function wajibRole(array $allowedRoles)
     {
+        if (! session()->has(self::SESSION_USER)) {
+            $this->pulihkanRemember();
+        }
+
         $user = session()->get(self::SESSION_USER);
         if (! $user) {
             return redirect()->to('/admin/login')->with('error', 'Silakan login sebagai Admin BKK terlebih dahulu.');
@@ -339,6 +383,83 @@ class AdminBkkController extends BaseController
         }
 
         return null;
+    }
+
+    private function setRememberCookie(array $user): void
+    {
+        $exp     = time() + self::REMEMBER_TTL;
+        $payload = $user['id'] . '|' . $exp;
+        $sig     = hash_hmac('sha256', $payload, $this->rememberKey($user));
+
+        setcookie(self::REMEMBER_COOKIE, base64_encode($payload . '|' . $sig), [
+            'expires'  => $exp,
+            'path'     => '/',
+            'secure'   => $this->request->isSecure(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function hapusRememberCookie(): void
+    {
+        setcookie(self::REMEMBER_COOKIE, '', [
+            'expires'  => time() - 3600,
+            'path'     => '/',
+            'secure'   => $this->request->isSecure(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    private function pulihkanRemember(): bool
+    {
+        $raw = (string) ($this->request->getCookie(self::REMEMBER_COOKIE) ?? '');
+        if ($raw === '' || strlen($raw) > 300) {
+            return false;
+        }
+
+        $decoded = base64_decode($raw, true);
+        $parts   = $decoded === false ? [] : explode('|', $decoded);
+        if (count($parts) !== 3 || ! ctype_digit($parts[0]) || ! ctype_digit($parts[1])) {
+            return false;
+        }
+
+        [$userId, $exp, $sig] = $parts;
+        if ((int) $exp < time()) {
+            $this->hapusRememberCookie();
+
+            return false;
+        }
+
+        $user = $this->db->table('users')->where('id', (int) $userId)->get()->getRowArray();
+        if (! $user) {
+            return false;
+        }
+
+        // Kunci HMAC diturunkan dari hash password user -> cookie otomatis hangus bila password diganti
+        $expected = hash_hmac('sha256', $userId . '|' . $exp, $this->rememberKey($user));
+        if (! hash_equals($expected, $sig)) {
+            return false;
+        }
+
+        session()->regenerate();
+        $this->mulaiSesiAdmin($user);
+
+        return true;
+    }
+
+    private function rememberKey(array $user): string
+    {
+        return hash('sha256', $user['password_hash'] . '|' . (string) env('encryption.key', ''));
+    }
+
+    private function urlDomainResmi(string $url, array $hostDiizinkan): bool
+    {
+        $p = parse_url($url);
+
+        return is_array($p)
+            && ($p['scheme'] ?? '') === 'https'
+            && in_array(strtolower((string) ($p['host'] ?? '')), $hostDiizinkan, true);
     }
 
     private function nullIfEmpty(mixed $value): ?string

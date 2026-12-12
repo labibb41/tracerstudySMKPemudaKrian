@@ -46,4 +46,13 @@ abstract class BaseController extends Controller
         // Preload any models, libraries, etc, here.
         // $this->session = service('session');
     }
+
+    /**
+     * Pembatas laju (rate limit, token bucket) berbasis cache.
+     * Mengembalikan false bila batas terlampaui.
+     */
+    protected function lajuAman(string $kunci, int $kapasitas, int $detik): bool
+    {
+        return service('throttler')->check('rl_' . md5($kunci), $kapasitas, $detik);
+    }
 }

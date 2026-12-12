@@ -49,11 +49,17 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
                         <?= csrf_field() ?>
                         <div class="mb-3">
                             <label class="form-label fw-semibold small">Username</label>
-                            <input type="text" class="form-control" name="username" value="<?= esc(old('username')) ?>" required autofocus>
+                            <input type="text" class="form-control" name="username" value="<?= esc((string) session()->getFlashdata('username_lama')) ?>" required autofocus autocomplete="username">
                         </div>
-                        <div class="mb-4">
+                        <div class="mb-3">
                             <label class="form-label fw-semibold small">Password</label>
-                            <input type="password" class="form-control" name="password" required>
+                            <input type="password" class="form-control" name="password" required autocomplete="current-password">
+                        </div>
+                        <div class="form-check mb-4">
+                            <input class="form-check-input" type="checkbox" name="remember" id="rememberMe" value="1">
+                            <label class="form-check-label small text-secondary" for="rememberMe">
+                                Ingat saya (tetap masuk selama 30 hari)
+                            </label>
                         </div>
                         <button type="submit" class="btn btn-navy w-100 py-2">Masuk Panel BKK</button>
                     </form>

@@ -87,7 +87,7 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link fw-semibold" data-bs-toggle="tab" data-bs-target="#tab-rekap" type="button">
+            <button class="nav-link fw-semibold" id="btnTabRekap" data-bs-toggle="tab" data-bs-target="#tab-rekap" type="button">
                 <i class="bi bi-people me-1"></i> Rekap Pengisian Tracer (<?= count($rekapTracer) ?>)
             </button>
         </li>
@@ -181,6 +181,12 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
                            placeholder="Cari nama, NISN, jurusan...">
 
                     <?php if (! empty($syncCfg['webhook_url'])) : ?>
+                        <form action="<?= site_url('admin/sync/push-all') ?>" method="post" class="d-inline">
+                            <?= csrf_field() ?>
+                            <button type="submit" class="btn btn-outline-primary btn-sm fw-semibold" title="Kirim semua data rekap yang ada di web ke Google Spreadsheet">
+                                <i class="bi bi-cloud-upload me-1"></i> Kirim ke Sheets
+                            </button>
+                        </form>
                         <form action="<?= site_url('admin/sync/pull') ?>" method="post" class="d-inline">
                             <?= csrf_field() ?>
                             <button type="submit" class="btn btn-outline-success btn-sm fw-semibold" title="Tarik perubahan manual dari Google Spreadsheet">
@@ -194,15 +200,17 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
                            class="btn btn-success btn-sm fw-semibold">
                             <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i> Lihat di Spreadsheet
                         </a>
-                    <?php else : ?>
-                        <button type="button" class="btn btn-success btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#modalSyncSheet">
-                            <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i> Lihat di Spreadsheet
-                        </button>
                     <?php endif; ?>
 
-                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#modalSyncSheet" title="Pengaturan Spreadsheet">
-                        <i class="bi bi-gear-fill"></i>
-                    </button>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">
+                            <i class="bi bi-download me-1"></i> CSV
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="<?= site_url('admin/sync/export/alumni') ?>">Export Rekap Alumni</a></li>
+                            <li><a class="dropdown-item" href="<?= site_url('admin/sync/export/siswa') ?>">Export Rekap Siswa</a></li>
+                        </ul>
+                    </div>
                 </div>
             </div>
             <div class="card border-0 shadow-sm">
@@ -215,30 +223,91 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
                                 <th>Kategori &amp; Jurusan</th>
                                 <th>Tahun / Kelas</th>
                                 <th>Status / Rencana</th>
-                                <th>Keterangan Hasil</th>
+                                <th>Rincian Aktivitas / Rencana</th>
+                                <th>Umpan Balik (Tahap 3)</th>
                                 <th>No. WA</th>
-                                <th>Waktu Isi</th>
+                                <th class="text-end">Detail</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if ($rekapTracer === []) : ?>
-                                <tr><td colspan="8" class="text-center text-muted py-4">Belum ada responden yang mengisi tahun <?= esc($tahunSurvei) ?>.</td></tr>
+                                <tr><td colspan="9" class="text-center text-muted py-4">Belum ada responden yang mengisi tahun <?= esc($tahunSurvei) ?>.</td></tr>
                             <?php else : ?>
                                 <?php foreach ($rekapTracer as $r) : ?>
+                                    <?php $dl = $r['detail_lengkap'] ?? []; ?>
                                     <tr data-kategori="<?= esc($r['kategori']) ?>">
                                         <td><?= esc($r['nisn']) ?></td>
-                                        <td class="fw-semibold"><?= esc($r['nama_lengkap']) ?></td>
+                                        <td class="fw-semibold">
+                                            <div><?= esc($r['nama_lengkap']) ?></div>
+                                            <small class="text-muted fw-normal"><?= esc($r['created_at']) ?></small>
+                                        </td>
                                         <td>
                                             <span class="badge <?= $r['kategori'] === 'siswa_aktif' ? 'text-bg-primary' : 'text-bg-success' ?>">
                                                 <?= $r['kategori'] === 'siswa_aktif' ? 'Siswa Aktif' : 'Alumni' ?>
                                             </span>
-                                            <div class="text-muted"><?= esc($r['nama_jurusan']) ?></div>
+                                            <div class="text-muted"><?= esc($r['nama_jurusan'] ?? '-') ?></div>
                                         </td>
                                         <td><?= esc($r['kategori'] === 'siswa_aktif' ? ($r['kelas'] ?: 'XII (' . $r['tahun_lulus'] . ')') : $r['tahun_lulus']) ?></td>
                                         <td><span class="badge text-bg-dark"><?= esc($r['status_utama']) ?></span></td>
-                                        <td style="min-width:240px;"><?= esc($r['keterangan_hasil'] ?? '-') ?></td>
+                                        <td style="min-width:250px;">
+                                            <?php if (! empty($dl['bekerja'])) : ?>
+                                                <div class="mb-1">
+                                                    <span class="badge text-bg-primary">Bekerja</span>
+                                                    <strong><?= esc($dl['bekerja']['nama_perusahaan']) ?></strong> &bull;
+                                                    <?= esc($dl['bekerja']['jabatan']) ?>
+                                                    <span class="text-muted">(<?= esc($dl['bekerja']['keselarasan_jurusan']) ?>)</span>
+                                                </div>
+                                            <?php endif; ?>
+                                            <?php if (! empty($dl['kuliah'])) : ?>
+                                                <div class="mb-1">
+                                                    <span class="badge text-bg-info text-dark">Kuliah</span>
+                                                    <strong><?= esc($dl['kuliah']['nama_kampus']) ?></strong> &bull;
+                                                    <?= esc($dl['kuliah']['jenjang'] . ' ' . $dl['kuliah']['program_studi']) ?>
+                                                    <span class="text-muted">(<?= esc($dl['kuliah']['keselarasan_jurusan']) ?>)</span>
+                                                </div>
+                                            <?php endif; ?>
+                                            <?php if (! empty($dl['wirausaha'])) : ?>
+                                                <div class="mb-1">
+                                                    <span class="badge text-bg-success">Wirausaha</span>
+                                                    <strong><?= esc($dl['wirausaha']['nama_usaha']) ?></strong> &bull;
+                                                    <?= esc($dl['wirausaha']['bidang_usaha']) ?>
+                                                </div>
+                                            <?php endif; ?>
+                                            <?php if (! empty($dl['rencana_siswa'])) : ?>
+                                                <?php $rs = $dl['rencana_siswa']; ?>
+                                                <?php if (! empty($rs['bidang_kerja_minat'])) : ?>
+                                                    <div class="mb-1"><span class="badge text-bg-primary">Rencana Kerja</span> <?= esc($rs['bidang_kerja_minat']) ?><?= ! empty($rs['target_perusahaan']) ? ' (' . esc($rs['target_perusahaan']) . ')' : '' ?></div>
+                                                <?php endif; ?>
+                                                <?php if (! empty($rs['target_prodi'])) : ?>
+                                                    <div class="mb-1"><span class="badge text-bg-info text-dark">Rencana Kuliah</span> <?= esc($rs['target_nama_kampus'] ?: $rs['target_jenis_kampus']) ?> &bull; <?= esc($rs['target_prodi']) ?></div>
+                                                <?php endif; ?>
+                                                <?php if (! empty($rs['bidang_usaha_minat'])) : ?>
+                                                    <div class="mb-1"><span class="badge text-bg-success">Rencana Usaha</span> <?= esc($rs['bidang_usaha_minat']) ?></div>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
+                                            <?php if ($r['status_utama'] === 'belum_bekerja') : ?>
+                                                <div class="text-muted"><?= esc($r['alasan_belum'] ?: 'Belum ada alasan') ?></div>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td style="min-width:170px;">
+                                            <?php if (($dl['rata_umpan'] ?? null) !== null) : ?>
+                                                <span class="badge text-bg-warning text-dark">Rata-rata: <?= esc($dl['rata_umpan']) ?> / 4</span>
+                                            <?php else : ?>
+                                                <span class="text-muted">-</span>
+                                            <?php endif; ?>
+                                            <?php if (! empty($dl['saran_sekolah'])) : ?>
+                                                <div class="text-muted text-truncate mt-1" style="max-width:190px;" title="<?= esc($dl['saran_sekolah']) ?>">
+                                                    "<?= esc($dl['saran_sekolah']) ?>"
+                                                </div>
+                                            <?php endif; ?>
+                                        </td>
                                         <td><?= esc($r['no_wa'] ?? '-') ?></td>
-                                        <td><?= esc($r['created_at']) ?></td>
+                                        <td class="text-end">
+                                            <button type="button" class="btn btn-outline-primary btn-sm btn-detail-rekap"
+                                                    data-rekap="<?= esc(json_encode($r)) ?>">
+                                                <i class="bi bi-eye"></i> Detail
+                                            </button>
+                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
@@ -286,11 +355,31 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Pendidikan Minimal</label>
-                            <input type="text" class="form-control" name="pendidikan_min" id="f_pend" placeholder="Min. SMK / Sederajat">
+                            <select class="form-select" name="pendidikan_min" id="f_pend">
+                                <option value="">-- Pilih Pendidikan Minimal --</option>
+                                <option value="Tidak Ada Batasan / Umum">Tidak Ada Batasan / Umum</option>
+                                <option value="Min. SMP / Sederajat">Min. SMP / Sederajat</option>
+                                <option value="Min. SMA / SMK Sederajat">Min. SMA / SMK Sederajat</option>
+                                <option value="Min. D1 / D2">Min. D1 / D2</option>
+                                <option value="Min. D3">Min. D3</option>
+                                <option value="Min. D4 / S1">Min. D4 / S1</option>
+                            </select>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Gaji / Benefit</label>
-                            <input type="text" class="form-control" name="gaji" id="f_gaji" placeholder="Rp 2 - 4 Juta / UMR">
+                            <select class="form-select" name="gaji" id="f_gaji">
+                                <option value="">-- Pilih Gaji / Benefit --</option>
+                                <option value="Kompetitif">Kompetitif</option>
+                                <option value="Sesuai UMR / UMK Setempat">Sesuai UMR / UMK Setempat</option>
+                                <option value="< Rp 2.000.000">&lt; Rp 2.000.000</option>
+                                <option value="Rp 2.000.000 - Rp 3.500.000">Rp 2.000.000 - Rp 3.500.000</option>
+                                <option value="Rp 3.500.000 - Rp 5.000.000">Rp 3.500.000 - Rp 5.000.000</option>
+                                <option value="> Rp 5.000.000">&gt; Rp 5.000.000</option>
+                                <option value="Gaji Mingguan + BPJS">Gaji Mingguan + BPJS</option>
+                                <option value="Lainnya">Lainnya (tuliskan)...</option>
+                            </select>
+                            <input type="text" class="form-control form-control-sm mt-2 d-none" name="gaji_lainnya" id="f_gaji_lainnya"
+                                   maxlength="100" placeholder="Tuliskan gaji / benefit lainnya">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">WhatsApp HRD</label>
@@ -306,7 +395,11 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
                         </div>
                         <div class="col-md-8">
                             <label class="form-label small fw-semibold">Upload Poster Loker (JPG/PNG/WEBP maks. 3MB)</label>
-                            <input type="file" class="form-control" name="poster_gambar" accept="image/*">
+                            <input type="file" class="form-control" name="poster_gambar" id="f_poster" accept="image/*">
+                            <div class="alert alert-danger py-2 px-3 small mt-2 mb-0 d-none d-flex align-items-center gap-2" id="f_poster_err" role="alert">
+                                <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                                <span id="f_poster_err_text">Ukuran gambar melebihi batas maksimal 3 MB.</span>
+                            </div>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Status *</label>
@@ -330,114 +423,33 @@ $tahunSurvei = $tahunSurvei ?? (int) date('Y');
     </div>
 </div>
 
-<!-- Modal Pengaturan & Link Google Spreadsheet -->
-<div class="modal fade" id="modalSyncSheet" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
+<!-- Modal Detail Lengkap Rekap Jawaban -->
+<div class="modal fade" id="modalDetailRekap" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header text-white" style="background:#13306b;">
-                <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-spreadsheet-fill text-warning me-2"></i>Integrasi Google Spreadsheet</h5>
+                <h5 class="modal-title fw-bold" id="detailRekapTitle">Detail Jawaban Tracer Study</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <div class="modal-body p-4">
-                <form action="<?= site_url('admin/sync/settings') ?>" method="post" class="mb-3">
-                    <?= csrf_field() ?>
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold">Link Google Spreadsheet (untuk tombol "Lihat di Spreadsheet")</label>
-                        <input type="url" class="form-control form-control-sm" name="spreadsheet_url"
-                               placeholder="https://docs.google.com/spreadsheets/d/..."
-                               value="<?= esc($syncCfg['spreadsheet_url'] ?? '') ?>">
-                    </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-md-8">
-                            <label class="form-label small fw-semibold">URL Web App Google Apps Script (untuk sync otomatis)</label>
-                            <input type="url" class="form-control form-control-sm" name="webhook_url"
-                                   placeholder="https://script.google.com/macros/s/..../exec"
-                                   value="<?= esc($syncCfg['webhook_url'] ?? '') ?>">
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-semibold">Sync Secret</label>
-                            <input type="text" class="form-control form-control-sm" name="sync_secret"
-                                   value="<?= esc($syncCfg['sync_secret'] ?? 'smedaka_sync_2026') ?>">
-                        </div>
-                    </div>
-                    <div class="d-flex flex-wrap gap-2">
-                        <?php if ($user['role'] === 'admin_bkk') : ?>
-                            <button type="submit" class="btn btn-navy btn-sm">Simpan Link &amp; Pengaturan</button>
-                        <?php endif; ?>
-                        <?php if (! empty($syncCfg['spreadsheet_url'])) : ?>
-                            <a href="<?= esc($syncCfg['spreadsheet_url']) ?>" target="_blank" rel="noopener" class="btn btn-success btn-sm">
-                                <i class="bi bi-box-arrow-up-right me-1"></i> Buka Spreadsheet
-                            </a>
-                        <?php endif; ?>
-                    </div>
-                </form>
+            <div class="modal-body p-4 small" id="detailRekapBody"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
 
-                <div class="border-top pt-3 d-flex flex-wrap gap-2 justify-content-between align-items-center">
-                    <div class="d-flex flex-wrap gap-2">
-                        <form action="<?= site_url('admin/sync/push-all') ?>" method="post" class="d-inline">
-                            <?= csrf_field() ?>
-                            <button type="submit" class="btn btn-outline-primary btn-sm">Kirim Semua Data ke Sheets</button>
-                        </form>
-                        <a href="<?= site_url('admin/sync/export/alumni') ?>" class="btn btn-outline-success btn-sm">CSV Alumni</a>
-                        <a href="<?= site_url('admin/sync/export/siswa') ?>" class="btn btn-outline-secondary btn-sm">CSV Siswa</a>
-                    </div>
-                    <small class="text-muted"><?= esc($syncCfg['last_sync_status'] ?? '') ?></small>
-                </div>
-
-                <details class="mt-3">
-                    <summary class="small fw-semibold text-primary" style="cursor:pointer;">Lihat Kode Google Apps Script (Code.gs) 2 Arah</summary>
-                    <div class="mt-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm mb-2" id="btnCopyGs">Salin Kode</button>
-                        <pre class="bg-dark text-light p-3 rounded small mb-0" id="kodeAppsScript" style="max-height:220px;overflow:auto;">const SECRET = '<?= esc($syncCfg['sync_secret'] ?? 'smedaka_sync_2026') ?>';
-
-function ensureSheet(ss, name, headers) {
-  let sh = ss.getSheetByName(name);
-  if (!sh) { sh = ss.insertSheet(name); sh.appendRow(headers); sh.getRange(1,1,1,headers.length).setFontWeight('bold'); }
-  return sh;
-}
-function upsertByNisn(sh, headers, obj) {
-  const nisn = String(obj.NISN || obj.nisn || ''); if (!nisn) return;
-  const vals = sh.getDataRange().getValues();
-  const row = headers.map(h => obj[h] !== undefined ? obj[h] : '');
-  for (let i = 1; i &lt; vals.length; i++) {
-    if (String(vals[i][0]) === nisn) { sh.getRange(i+1,1,1,headers.length).setValues([row]); return; }
-  }
-  sh.appendRow(row);
-}
-function sheetToObjs(ss, name) {
-  const sh = ss.getSheetByName(name); if (!sh) return [];
-  const d = sh.getDataRange().getValues(); const h = d[0] || []; const out = [];
-  for (let i = 1; i &lt; d.length; i++) { const o = {}; h.forEach((k,idx)=>o[k]=d[i][idx]); out.push(o); }
-  return out;
-}
-function doPost(e) {
-  const p = JSON.parse(e.postData.contents);
-  if (p.secret !== SECRET) return ContentService.createTextOutput(JSON.stringify({ok:false})).setMimeType(ContentService.MimeType.JSON);
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const hAlumni = ['NISN','Nama Lengkap','Jurusan','Tahun Lulus','No. WA','Status Utama','Keterangan Hasil','Jabatan / Prodi / Bidang','Kesesuaian Jurusan','Waktu Isi'];
-  const hSiswa  = ['NISN','Nama Lengkap','Jurusan','Kelas / Angkatan','No. WA','Rencana Setelah Lulus','Target Pekerjaan / Perusahaan','Lokasi Kerja','Target Kampus','Target Jurusan Kuliah','Siap Disalurkan BKK?','Waktu Isi'];
-  const shA = ensureSheet(ss, 'Rekap_Alumni', hAlumni);
-  const shS = ensureSheet(ss, 'Rekap_Siswa', hSiswa);
-  if (p.action === 'upsert') {
-    if (p.rekap_tab === 'Rekap_Alumni' &amp;&amp; p.rekap_row) upsertByNisn(shA, hAlumni, p.rekap_row);
-    if (p.rekap_tab === 'Rekap_Siswa' &amp;&amp; p.rekap_row) upsertByNisn(shS, hSiswa, p.rekap_row);
-  } else if (p.action === 'sync_all') {
-    (p.rekap_alumni || []).forEach(r => upsertByNisn(shA, hAlumni, r));
-    (p.rekap_siswa || []).forEach(r => upsertByNisn(shS, hSiswa, r));
-  }
-  return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);
-}
-function doGet(e) {
-  if ((e.parameter.secret || '') !== SECRET) return ContentService.createTextOutput(JSON.stringify({ok:false})).setMimeType(ContentService.MimeType.JSON);
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  return ContentService.createTextOutput(JSON.stringify({
-    ok: true,
-    rekap_alumni: sheetToObjs(ss, 'Rekap_Alumni'),
-    rekap_siswa: sheetToObjs(ss, 'Rekap_Siswa')
-  })).setMimeType(ContentService.MimeType.JSON);
-}</pre>
-                    </div>
-                </details>
+<!-- Modal Peringatan Ukuran File -->
+<div class="modal fade" id="modalPeringatanFile" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content border-0 shadow-lg" style="border-radius:.9rem;overflow:hidden;">
+            <div class="modal-header text-white py-2 border-0" style="background:#dc2626;">
+                <h6 class="modal-title fw-bold"><i class="bi bi-exclamation-triangle-fill me-1"></i> File Terlalu Besar</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body text-center p-4">
+                <p class="small text-secondary mb-3" id="modalPeringatanFileText"></p>
+                <button type="button" class="btn btn-navy btn-sm px-4" data-bs-dismiss="modal">Mengerti</button>
             </div>
         </div>
     </div>
@@ -450,14 +462,50 @@ function doGet(e) {
 document.addEventListener('DOMContentLoaded', function () {
     const modal = new bootstrap.Modal(document.getElementById('modalLoker'));
 
+    const selGaji     = document.getElementById('f_gaji');
+    const txtGaji     = document.getElementById('f_gaji_lainnya');
+    const inpPoster   = document.getElementById('f_poster');
+    const errPoster   = document.getElementById('f_poster_err');
+    const errPostTxt  = document.getElementById('f_poster_err_text');
+    const modalWarnEl = document.getElementById('modalPeringatanFile');
+    const modalWarn   = modalWarnEl ? new bootstrap.Modal(modalWarnEl) : null;
+    const maxBytes    = 3 * 1024 * 1024; // 3 MB sesuai batas server
+
+    if (inpPoster) {
+        inpPoster.addEventListener('change', function () {
+            const file = this.files && this.files[0];
+            if (file && file.size > maxBytes) {
+                const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+                const msg = 'Ukuran file poster (' + sizeMb + ' MB) terlalu besar! Maksimal yang diperbolehkan adalah 3 MB. Silakan kompres gambar terlebih dahulu.';
+                errPostTxt.textContent = msg;
+                errPoster.classList.remove('d-none');
+                if (modalWarn) {
+                    document.getElementById('modalPeringatanFileText').textContent = msg;
+                    modalWarn.show();
+                }
+                this.value = '';
+            } else {
+                errPoster.classList.add('d-none');
+            }
+        });
+    }
+    function syncGajiLainnya() {
+        const isLain = selGaji.value === 'Lainnya';
+        txtGaji.classList.toggle('d-none', !isLain);
+        txtGaji.required = isLain;
+        if (!isLain) txtGaji.value = '';
+    }
+    selGaji.addEventListener('change', syncGajiLainnya);
+
     document.getElementById('btnTambahLoker').addEventListener('click', function () {
         document.getElementById('modalLokerTitle').textContent = 'Tambah Lowongan Kerja';
         document.getElementById('f_id').value = '0';
-        ['f_judul', 'f_perusahaan', 'f_lokasi', 'f_pend', 'f_gaji', 'f_wa', 'f_link', 'f_email', 'f_syarat'].forEach(id => {
+        ['f_judul', 'f_perusahaan', 'f_lokasi', 'f_pend', 'f_gaji', 'f_gaji_lainnya', 'f_wa', 'f_link', 'f_email', 'f_syarat'].forEach(id => {
             document.getElementById(id).value = '';
         });
         document.getElementById('f_jurusan').value = 'Semua Jurusan';
         document.getElementById('f_status').value = 'aktif';
+        syncGajiLainnya();
         modal.show();
     });
 
@@ -470,8 +518,24 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('f_perusahaan').value = d.nama_perusahaan || '';
             document.getElementById('f_lokasi').value     = d.lokasi || '';
             document.getElementById('f_jurusan').value    = d.kategori_jurusan || 'Semua Jurusan';
-            document.getElementById('f_pend').value       = d.pendidikan_min || '';
-            document.getElementById('f_gaji').value       = d.gaji || '';
+
+            const selPend = document.getElementById('f_pend');
+            const pendVal = d.pendidikan_min || '';
+            if (pendVal && !Array.from(selPend.options).some(o => o.value === pendVal)) {
+                selPend.add(new Option(pendVal, pendVal));
+            }
+            selPend.value = pendVal;
+
+            const gajiVal = d.gaji || '';
+            if (gajiVal && !Array.from(selGaji.options).some(o => o.value === gajiVal)) {
+                selGaji.value = 'Lainnya';
+                syncGajiLainnya();
+                txtGaji.value = gajiVal;
+            } else {
+                selGaji.value = gajiVal;
+                syncGajiLainnya();
+            }
+
             document.getElementById('f_wa').value         = d.kontak_wa || '';
             document.getElementById('f_link').value       = d.link_lamar || '';
             document.getElementById('f_email').value      = d.email_lamar || '';
@@ -493,6 +557,15 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
     bindTableFilter('cariAdminLoker', 'tabelAdminLoker');
+
+    // Tetap di tab Rekap Pengisian Tracer setelah sync/update dari Sheets
+    const activeTabFlash = <?= json_encode((string) session()->getFlashdata('active_tab')) ?>;
+    if (activeTabFlash === 'rekap' || window.location.hash === '#rekap') {
+        const btnRekap = document.getElementById('btnTabRekap');
+        if (btnRekap) {
+            bootstrap.Tab.getOrCreateInstance(btnRekap).show();
+        }
+    }
 
     // Filter Rekap Tracer (Kategori + Kata Kunci)
     let activeKat = '';
@@ -529,6 +602,144 @@ document.addEventListener('DOMContentLoaded', function () {
             navigator.clipboard.writeText(kode).then(() => {
                 btnCopyGs.textContent = 'Tersalin!';
                 setTimeout(() => { btnCopyGs.textContent = 'Salin Kode'; }, 2000);
+            });
+        });
+    }
+
+    // Modal Detail Rekap Jawaban (Step 1, Step 2 terpisah, Step 3 Umpan Balik 1-15)
+    const modalRekapEl = document.getElementById('modalDetailRekap');
+    if (modalRekapEl) {
+        const modalRekap = new bootstrap.Modal(modalRekapEl);
+        const bodyEl     = document.getElementById('detailRekapBody');
+        const titleEl    = document.getElementById('detailRekapTitle');
+
+        function addCard(title, rows) {
+            const card = document.createElement('div');
+            card.className = 'card border mb-3';
+            const hdr = document.createElement('div');
+            hdr.className = 'card-header fw-bold text-white py-2';
+            hdr.style.background = '#13306b';
+            hdr.textContent = title;
+            card.appendChild(hdr);
+
+            const tbl = document.createElement('table');
+            tbl.className = 'table table-sm mb-0';
+            const tb = document.createElement('tbody');
+            rows.forEach(([k, v]) => {
+                if (v === null || v === undefined || v === '') return;
+                const tr = document.createElement('tr');
+                const td1 = document.createElement('td');
+                td1.className = 'text-muted fw-semibold';
+                td1.style.width = '40%';
+                td1.textContent = k;
+                const td2 = document.createElement('td');
+                td2.textContent = String(v);
+                tr.appendChild(td1);
+                tr.appendChild(td2);
+                tb.appendChild(tr);
+            });
+            tbl.appendChild(tb);
+            card.appendChild(tbl);
+            bodyEl.appendChild(card);
+        }
+
+        document.querySelectorAll('.btn-detail-rekap').forEach(btn => {
+            btn.addEventListener('click', function () {
+                const r  = JSON.parse(this.dataset.rekap);
+                const dl = r.detail_lengkap || {};
+                titleEl.textContent = 'Detail Jawaban — ' + (r.nama_lengkap || '');
+                bodyEl.textContent  = '';
+
+                addCard('Tahap 1: Data Diri & Domisili', [
+                    ['NISN / Kunci', r.nisn],
+                    ['NIK', r.nik || '-'],
+                    ['Nama Lengkap', r.nama_lengkap],
+                    ['Kategori', r.kategori === 'siswa_aktif' ? 'Siswa Aktif' : 'Alumni'],
+                    ['Jurusan', r.nama_jurusan || '-'],
+                    ['Tahun Lulus / Kelas', r.kategori === 'siswa_aktif' ? (r.kelas || r.tahun_lulus) : r.tahun_lulus],
+                    ['No. WA / Email', (r.no_wa || '-') + ' / ' + (r.email || '-')],
+                    ['Domisili', [r.kabupaten, r.provinsi].filter(Boolean).join(', ') || '-'],
+                    ['Status / Rencana Utama', r.status_utama],
+                ]);
+
+                if (dl.bekerja) {
+                    const b = dl.bekerja;
+                    addCard('Tahap 2: Form 1 - Lulusan Bekerja', [
+                        ['Bekerja Sebelum Lulus', b.bekerja_sebelum_lulus],
+                        ['Mulai Kerja', b.bulan_tahun_kerja],
+                        ['Lokasi Kerja', b.lokasi_kerja],
+                        ['Nama Perusahaan', b.nama_perusahaan],
+                        ['Jabatan / Posisi', b.jabatan],
+                        ['Jenis Instansi', b.jenis_instansi],
+                        ['Atasan Langsung', [b.nama_atasan, b.jabatan_atasan, b.kontak_atasan].filter(Boolean).join(' • ') || '-'],
+                        ['Jam Kerja / Minggu', (b.jam_kerja_minggu || '-') + ' jam'],
+                        ['Rentang Gaji', b.rentang_gaji],
+                        ['Ganti Pekerjaan', b.frekuensi_ganti_kerja],
+                        ['Sumber Info', b.sumber_info],
+                        ['Keselarasan Jurusan', b.keselarasan_jurusan],
+                        ['Kebutuhan Keahlian SMK', b.kebutuhan_keahlian],
+                        ['Kesesuaian Pendidikan', b.kesesuaian_pendidikan],
+                    ]);
+                }
+                if (dl.kuliah) {
+                    const k = dl.kuliah;
+                    addCard('Tahap 2: Form 2 - Lulusan Kuliah', [
+                        ['Nama Kampus', k.nama_kampus],
+                        ['Status & Jenjang', k.status_kampus + ' • ' + k.jenjang],
+                        ['Program Studi', k.program_studi],
+                        ['Jalur Masuk', k.jalur_masuk || '-'],
+                        ['Keselarasan Jurusan', k.keselarasan_jurusan],
+                    ]);
+                }
+                if (dl.wirausaha) {
+                    const w = dl.wirausaha;
+                    addCard('Tahap 2: Form 3 - Lulusan Wirausaha', [
+                        ['Nama Usaha', w.nama_usaha],
+                        ['Bidang Usaha', w.bidang_usaha],
+                        ['Kepemilikan', w.kepemilikan],
+                        ['Punya NIB', w.punya_nib],
+                        ['Tahun Mulai & Karyawan', (w.tahun_mulai || '-') + ' (' + (w.jumlah_karyawan || 0) + ' karyawan)'],
+                        ['Rentang Omzet', w.rentang_omzet || '-'],
+                        ['Keselarasan Jurusan', w.keselarasan_jurusan],
+                    ]);
+                }
+                if (dl.rencana_siswa) {
+                    const rs = dl.rencana_siswa;
+                    addCard('Tahap 2: Pemetaan Rencana Siswa', [
+                        ['Bidang Kerja Diminati', rs.bidang_kerja_minat],
+                        ['Target Perusahaan', rs.target_perusahaan],
+                        ['Preferensi Lokasi', rs.preferensi_lokasi],
+                        ['Siap Disalurkan BKK?', rs.siap_salur_bkk],
+                        ['Kesiapan Berkas', rs.kesiapan_berkas],
+                        ['Target Jenis Kampus', rs.target_jenis_kampus],
+                        ['Target Kampus & Prodi', [rs.target_nama_kampus, rs.target_prodi].filter(Boolean).join(' — ')],
+                        ['Keselarasan Kuliah', rs.keselarasan_kuliah],
+                        ['Rencana Jalur/Biaya', rs.rencana_jalur_biaya],
+                        ['Bidang & Konsep Usaha', [rs.bidang_usaha_minat, rs.rencana_nama_usaha].filter(Boolean).join(' — ')],
+                        ['Status Usaha', rs.status_usaha_saat_ini],
+                    ]);
+                }
+                if (r.status_utama === 'belum_bekerja') {
+                    addCard('Tahap 2: Form 4 - Belum Bekerja / Belum Menentukan', [
+                        ['Alasan', r.alasan_belum || '-'],
+                        ['Bersedia Dihubungi BK?', r.bersedia_dihubungi_bk || '-'],
+                    ]);
+                }
+
+                const ubRows = [];
+                if (dl.rata_umpan !== null && dl.rata_umpan !== undefined) {
+                    ubRows.push(['Rata-rata Skor', dl.rata_umpan + ' / 4']);
+                }
+                if (dl.umpan_balik) {
+                    Object.keys(dl.umpan_balik).forEach(no => {
+                        const item = dl.umpan_balik[no];
+                        ubRows.push(['(' + no + ') ' + item.aspek, item.label + ' (' + item.skor + ')']);
+                    });
+                }
+                ubRows.push(['Saran untuk Sekolah', dl.saran_sekolah || '-']);
+                addCard('Tahap 3: Umpan Balik Sekolah (15 Aspek)', ubRows);
+
+                modalRekap.show();
             });
         });
     }

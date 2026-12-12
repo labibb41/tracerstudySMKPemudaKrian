@@ -39,7 +39,7 @@ $lokasiList  = $lokasiList ?? [];
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
             overflow: hidden; line-height: 1.4; min-height: 2.8em;
         }
-        .btn-lamar-row .btn { font-size: .75rem; padding: .35rem .5rem; flex: 1 1 0; white-space: nowrap; }
+        .btn-lamar-row .btn { font-size: 1rem; padding: .38rem .5rem; flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; }
         .blur-locked { filter: blur(8px); user-select: none; pointer-events: none; }
         .lock-overlay {
             position: absolute; inset: 0; background: rgba(20, 28, 47, .62);
@@ -208,22 +208,22 @@ $lokasiList  = $lokasiList ?? [];
                                 <?= esc(str_replace(["\r\n", "\n"], ' • ', $item['deskripsi_syarat'])) ?>
                             </div>
 
-                            <div class="mt-auto d-flex flex-wrap gap-1 btn-lamar-row">
+                            <div class="mt-auto d-flex gap-1 btn-lamar-row">
                                 <?php if (! empty($item['kontak_wa'])) : ?>
                                     <a href="https://wa.me/<?= esc($item['kontak_wa']) ?>?text=<?= rawurlencode('Halo, saya alumni/siswa SMK Pemuda Krian bermaksud melamar posisi ' . $item['judul_posisi']) ?>"
-                                       target="_blank" rel="noopener" class="btn btn-success fw-semibold" title="Lamar via WhatsApp">
-                                        <i class="bi bi-whatsapp"></i> WA
+                                       target="_blank" rel="noopener" class="btn btn-success" title="Lamar via WhatsApp" aria-label="WhatsApp">
+                                        <i class="bi bi-whatsapp"></i>
                                     </a>
                                 <?php endif; ?>
                                 <?php if (! empty($item['link_lamar'])) : ?>
-                                    <a href="<?= esc($item['link_lamar']) ?>" target="_blank" rel="noopener" class="btn btn-navy" title="Lamar via Website">
-                                        <i class="bi bi-box-arrow-up-right"></i> Link
+                                    <a href="<?= esc($item['link_lamar']) ?>" target="_blank" rel="noopener" class="btn btn-navy" title="Lamar via Link Karir" aria-label="Link Karir">
+                                        <i class="bi bi-link-45deg fs-5 lh-1"></i>
                                     </a>
                                 <?php endif; ?>
                                 <?php if (! empty($item['email_lamar'])) : ?>
                                     <a href="mailto:<?= esc($item['email_lamar']) ?>?subject=<?= rawurlencode('Lamaran ' . $item['judul_posisi'] . ' - Alumni SMK Pemuda Krian') ?>"
-                                       class="btn btn-outline-primary" title="<?= esc($item['email_lamar']) ?>">
-                                        <i class="bi bi-envelope"></i> Email
+                                       class="btn btn-outline-danger" title="Lamar via Email (<?= esc($item['email_lamar']) ?>)" aria-label="Email">
+                                        <i class="bi bi-envelope-fill"></i>
                                     </a>
                                 <?php endif; ?>
                             </div>
@@ -331,6 +331,18 @@ document.addEventListener('DOMContentLoaded', function () {
         gateModal.show();
     <?php endif; ?>
 
+    // Helper aman: ikon + teks via DOM (tanpa innerHTML pada data dari database -> cegah XSS)
+    function setIconText(el, iconClass, text) {
+        el.textContent = '';
+        const i = document.createElement('i');
+        i.className = iconClass;
+        el.appendChild(i);
+        el.appendChild(document.createTextNode(' ' + text));
+    }
+    function urlHttpAman(u) {
+        try { const p = new URL(u); return p.protocol === 'https:' || p.protocol === 'http:'; } catch (e) { return false; }
+    }
+
     const posterModalEl = document.getElementById('modalPoster');
     if (posterModalEl) {
         const posterModal = new bootstrap.Modal(posterModalEl);
@@ -339,10 +351,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 const d = this.dataset;
                 document.getElementById('modalPosterTitle').textContent = d.title;
                 document.getElementById('mCompany').textContent = d.company;
-                document.getElementById('mLokasi').innerHTML = '<i class="bi bi-geo-alt-fill text-danger me-1"></i>' + d.lokasi;
+                setIconText(document.getElementById('mLokasi'), 'bi bi-geo-alt-fill text-danger me-1', d.lokasi);
                 document.getElementById('mJurusan').textContent = d.jurusan;
                 document.getElementById('mPend').textContent = d.pend;
-                document.getElementById('mGaji').innerHTML = '<i class="bi bi-cash-stack me-1"></i>' + d.gaji;
+                setIconText(document.getElementById('mGaji'), 'bi bi-cash-stack me-1', d.gaji);
 
                 // Format syarat per baris menjadi daftar poin yang rapi dan rata
                 const syaratEl = document.getElementById('mSyarat');
@@ -371,7 +383,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     a.innerHTML = '<i class="bi bi-whatsapp me-1"></i> Lamar via WhatsApp';
                     actionsEl.appendChild(a);
                 }
-                if (d.link) {
+                if (d.link && urlHttpAman(d.link)) {
                     const a = document.createElement('a');
                     a.href = d.link;
                     a.target = '_blank';
@@ -384,7 +396,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     const a = document.createElement('a');
                     a.href = 'mailto:' + encodeURIComponent(d.email) + '?subject=' + encodeURIComponent('Lamaran ' + d.title + ' - Alumni SMK Pemuda Krian');
                     a.className = 'btn btn-outline-primary btn-sm';
-                    a.innerHTML = '<i class="bi bi-envelope me-1"></i> Lamar via Email (' + d.email + ')';
+                    setIconText(a, 'bi bi-envelope me-1', 'Lamar via Email (' + d.email + ')');
                     actionsEl.appendChild(a);
                 }
 

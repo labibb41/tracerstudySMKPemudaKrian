@@ -70,6 +70,11 @@ class TracerController extends BaseController
 
     public function cekData()
     {
+        // Batasi percobaan per IP (anti brute-force / pemindaian otomatis)
+        if (! $this->lajuAman('login-ip|' . $this->request->getIPAddress(), 40, 300)) {
+            return $this->gagalLogin('Terlalu banyak percobaan masuk. Silakan coba lagi dalam beberapa menit.');
+        }
+
         $peran  = (string) $this->request->getPost('peran');
         $metode = (string) $this->request->getPost('metode');
 
@@ -94,8 +99,16 @@ class TracerController extends BaseController
             return $this->gagalLogin('Tanggal lahir tidak valid. Pilih tanggal, bulan, dan tahun lahir dengan benar.');
         }
 
+        $identitas = trim((string) $this->request->getPost($metode));
+
+        // Batasi percobaan per identitas (menghambat penebakan tanggal lahir untuk satu NISN/NIK)
+        if (! $this->lajuAman('login-id|' . $metode . '|' . $identitas, 8, 600)) {
+            return $this->gagalLogin('Terlalu banyak percobaan untuk data tersebut. Coba lagi dalam 10 menit atau hubungi BKK sekolah.');
+        }
+
+        $pesanUmum      = 'Data tidak ditemukan atau tanggal lahir tidak sesuai dengan data sekolah. Periksa kembali NISN/NIK dan tanggal lahir Anda.';
         $tahunLulusBaru = $this->tahunLulusBaru();
-        $auth = [
+        $auth           = [
             'peran'     => $peran,
             'metode'    => $metode,
             'tgl_lahir' => $tglLahir,
@@ -105,26 +118,22 @@ class TracerController extends BaseController
         ];
 
         if ($metode === 'nisn') {
-            $nisn      = trim((string) $this->request->getPost('nisn'));
             $responden = $this->db->table('responden')
-                ->where('nisn', $nisn)
+                ->where('nisn', $identitas)
                 ->get()
                 ->getRowArray();
 
+            // Identitas diverifikasi lebih dulu (ada & tanggal lahir cocok) sebelum petunjuk detail diberikan,
+            // supaya pesan error tidak membocorkan apakah sebuah NISN terdaftar atau tidak.
+            if (! $responden || (! empty($responden['tgl_lahir']) && $responden['tgl_lahir'] !== $tglLahir)) {
+                return $this->gagalLogin($pesanUmum);
+            }
+
             if ($peran === 'siswa') {
-                if (! $responden) {
-                    return $this->gagalLogin('NISN tidak terdaftar pada data siswa sekolah.');
-                }
                 if ($responden['kategori'] !== 'siswa_aktif') {
                     return $this->gagalLogin('NISN tersebut terdaftar sebagai alumni. Silakan masuk melalui tab "Alumni".');
                 }
             } else {
-                if (! $responden) {
-                    return $this->gagalLogin(
-                        'Data alumni tidak ditemukan. Login NISN hanya untuk lulusan tahun ' . $tahunLulusBaru
-                        . '. Jika Anda lulus sebelum tahun tersebut, gunakan "Login pakai NIK".'
-                    );
-                }
                 if ($responden['kategori'] !== 'alumni') {
                     return $this->gagalLogin('NISN tersebut terdaftar sebagai siswa aktif. Silakan masuk melalui tab "SMK".');
                 }
@@ -136,20 +145,14 @@ class TracerController extends BaseController
                 }
             }
 
-            // Jika tgl_lahir di database sudah ada, wajib cocok; jika masih NULL (import NISN+Nama saja), izinkan & simpan saat submit
-            if (! empty($responden['tgl_lahir']) && $responden['tgl_lahir'] !== $tglLahir) {
-                return $this->gagalLogin('Tanggal lahir tidak sesuai dengan data sekolah untuk NISN tersebut.');
-            }
-
             $auth['nisn'] = $responden['nisn'];
             $auth['nik']  = $responden['nik'];
         } else {
-            $nik       = trim((string) $this->request->getPost('nik'));
-            $responden = $this->db->table('responden')->where('nik', $nik)->get()->getRowArray();
+            $responden = $this->db->table('responden')->where('nik', $identitas)->get()->getRowArray();
 
             if ($responden) {
                 if (! empty($responden['tgl_lahir']) && $responden['tgl_lahir'] !== $tglLahir) {
-                    return $this->gagalLogin('Tanggal lahir ti)dak sesuai dengan data NIK yang terdaftar.');
+                    return $this->gagalLogin($pesanUmum);
                 }
                 if ($responden['kategori'] !== 'alumni') {
                     return $this->gagalLogin('NIK tersebut terdaftar sebagai siswa aktif. Silakan masuk melalui tab "SMK".');
@@ -160,7 +163,7 @@ class TracerController extends BaseController
                 $auth['is_new'] = true;
             }
 
-            $auth['nik'] = $nik;
+            $auth['nik'] = $identitas;
         }
 
         if ($auth['nisn'] !== null && $this->sudahMengisi($auth['nisn'])) {
@@ -168,6 +171,7 @@ class TracerController extends BaseController
         }
 
         $this->resetSesi();
+        session()->regenerate(); // cegah session fixation
         session()->set(self::SESSION_AUTH, $auth);
 
         return redirect()->to('/pengantar');
@@ -247,6 +251,11 @@ class TracerController extends BaseController
         $auth = session()->get(self::SESSION_AUTH);
         if (! $auth || ! session()->get(self::SESSION_PENGANTAR)) {
             return redirect()->to('/tracer')->with('error', 'Sesi pengisian telah berakhir. Silakan masuk kembali.');
+        }
+
+        // Anti spam pengiriman massal (60/jam per IP, longgar agar aman untuk jaringan sekolah yang berbagi IP)
+        if (! $this->lajuAman('submit-ip|' . $this->request->getIPAddress(), 60, 3600)) {
+            return redirect()->back()->withInput()->with('error', 'Terlalu banyak pengiriman dari jaringan Anda. Coba lagi beberapa saat.');
         }
 
         $tahunBerjalan = date('Y');

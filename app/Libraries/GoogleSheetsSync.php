@@ -19,15 +19,20 @@ class GoogleSheetsSync
 
     public function getSettings(): array
     {
-        $row = $this->db->table('pengaturan_sync')->orderBy('id', 'ASC')->get()->getRowArray();
+        $cfg = config('GoogleSheets');
+        $row = $this->db->table('pengaturan_sync')->orderBy('id', 'ASC')->get()->getRowArray() ?? [];
 
-        return $row ?: [
-            'id'               => 1,
-            'spreadsheet_url'  => null,
-            'webhook_url'      => null,
-            'sync_secret'      => 'smedaka_sync_2026',
-            'last_sync_at'     => null,
-            'last_sync_status' => 'Belum dikonfigurasi',
+        $sheetUrl   = trim((string) ($cfg->spreadsheetUrl ?? '')) ?: ($row['spreadsheet_url'] ?? null);
+        $webhookUrl = trim((string) ($cfg->webhookUrl ?? '')) ?: ($row['webhook_url'] ?? null);
+        $secret     = trim((string) ($cfg->syncSecret ?? '')) ?: ($row['sync_secret'] ?? '');
+
+        return [
+            'id'               => (int) ($row['id'] ?? 1),
+            'spreadsheet_url'  => $sheetUrl,
+            'webhook_url'      => $webhookUrl,
+            'sync_secret'      => $secret,
+            'last_sync_at'     => $row['last_sync_at'] ?? null,
+            'last_sync_status' => $row['last_sync_status'] ?? 'Belum dikonfigurasi',
         ];
     }
 
@@ -116,8 +121,8 @@ class GoogleSheetsSync
         ]);
 
         $msg = $res['ok']
-            ? 'Sync penuh berhasil (' . count($masters) . ' master, ' . count($alumniRows) . ' alumni, ' . count($siswaRows) . ' siswa)'
-            : 'Sync penuh gagal: ' . $res['message'];
+            ? 'Data berhasil masuk sheet (' . count($alumniRows) . ' alumni, ' . count($siswaRows) . ' siswa)'
+            : 'Gagal mengirim ke sheet: ' . $res['message'];
 
         $this->catatStatus($msg);
 
@@ -307,6 +312,80 @@ class GoogleSheetsSync
     }
 
     /**
+     * Format ringkasan terstruktur (array per bagian) untuk Admin Web.
+     *
+     * @return array<string, mixed>
+     */
+    public function ambilDetailRekapLengkap(array $jawabanRow): array
+    {
+        $idJ    = (int) $jawabanRow['id'];
+        $status = (string) ($jawabanRow['status_utama'] ?? '');
+        $kat    = (string) ($jawabanRow['kategori'] ?? 'alumni');
+
+        $umpanRaw = json_decode((string) ($jawabanRow['umpan_balik_detail'] ?? ''), true);
+        $umpan    = is_array($umpanRaw) ? $umpanRaw : [];
+
+        $skorTotal = 0;
+        $skorCount = 0;
+        foreach ($umpan as $u) {
+            if (isset($u['skor']) && (int) $u['skor'] > 0) {
+                $skorTotal += (int) $u['skor'];
+                $skorCount++;
+            }
+        }
+        // Fallback ke 3 kolom lama jika data diisi sebelum fitur 15 aspek
+        if ($skorCount === 0) {
+            foreach (['nilai_sarpras', 'nilai_materi_praktik', 'nilai_peran_bkk'] as $col) {
+                if (! empty($jawabanRow[$col])) {
+                    $skorTotal += (int) $jawabanRow[$col];
+                    $skorCount++;
+                }
+            }
+        }
+        $rataUmpan = $skorCount > 0 ? round($skorTotal / $skorCount, 2) : null;
+
+        $detail = [
+            'bekerja'       => null,
+            'kuliah'        => null,
+            'wirausaha'     => null,
+            'rencana_siswa' => null,
+            'umpan_balik'   => $umpan,
+            'rata_umpan'    => $rataUmpan,
+            'saran_sekolah' => $jawabanRow['saran_sekolah'] ?? null,
+        ];
+
+        if ($kat === 'siswa_aktif') {
+            $detail['rencana_siswa'] = $this->db->table('detail_rencana_siswa')->where('id_jawaban', $idJ)->get()->getRowArray() ?: null;
+        } else {
+            if (in_array($status, ['bekerja', 'bekerja_kuliah'], true)) {
+                $detail['bekerja'] = $this->db->table('detail_bekerja')->where('id_jawaban', $idJ)->get()->getRowArray() ?: null;
+            }
+            if (in_array($status, ['kuliah', 'bekerja_kuliah', 'wirausaha_kuliah'], true)) {
+                $detail['kuliah'] = $this->db->table('detail_kuliah')->where('id_jawaban', $idJ)->get()->getRowArray() ?: null;
+            }
+            if (in_array($status, ['wirausaha', 'wirausaha_kuliah'], true)) {
+                $detail['wirausaha'] = $this->db->table('detail_wirausaha')->where('id_jawaban', $idJ)->get()->getRowArray() ?: null;
+            }
+        }
+
+        return $detail;
+    }
+
+    private function formatUmpanBalikRingkas(array $detail): string
+    {
+        if (! empty($detail['umpan_balik'])) {
+            $items = [];
+            foreach ($detail['umpan_balik'] as $no => $u) {
+                $items[] = '(' . $no . ') ' . ($u['aspek'] ?? '') . ': ' . ($u['label'] ?? ($u['skor'] ?? '-'));
+            }
+
+            return implode("\n", $items);
+        }
+
+        return '';
+    }
+
+    /**
      * Format ringkasan "Keterangan Hasil" yang seragam untuk Admin Web & Spreadsheet.
      */
     public function formatKeteranganHasil(array $jawabanRow): string
@@ -386,17 +465,27 @@ class GoogleSheetsSync
             return null;
         }
 
-        return [
+        return array_map([self::class, 'netralkanRumus'], [
             'NISN'                => $r['nisn'],
             'Nama'                => $r['nama_lengkap'],
             'Kategori'            => $r['kategori'] === 'siswa_aktif' ? 'Siswa Aktif' : 'Alumni',
             'Jurusan'             => $r['nama_jurusan'],
             'Tahun Lulus / Kelas' => $r['kategori'] === 'siswa_aktif' ? ($r['kelas'] ?: 'XII (' . $r['tahun_lulus'] . ')') : (string) $r['tahun_lulus'],
             'No. WA'              => $r['no_wa'] ?? '',
-        ];
+        ]);
     }
 
     public function buildRekapRow(string $nisn, ?string $tahun = null): ?array
+    {
+        $hasil = $this->buildRekapRowMentah($nisn, $tahun);
+        if ($hasil !== null) {
+            $hasil['row'] = array_map([self::class, 'netralkanRumus'], $hasil['row']);
+        }
+
+        return $hasil;
+    }
+
+    private function buildRekapRowMentah(string $nisn, ?string $tahun = null): ?array
     {
         $tahun ??= date('Y');
 
@@ -413,67 +502,103 @@ class GoogleSheetsSync
             return null;
         }
 
-        $idJ = (int) $j['id'];
+        $idJ    = (int) $j['id'];
+        $detail = $this->ambilDetailRekapLengkap($j);
+        $rata   = $detail['rata_umpan'] !== null ? ($detail['rata_umpan'] . ' / 4') : '-';
+        $ubTeks = $this->formatUmpanBalikRingkas($detail);
+        $saran  = $j['saran_sekolah'] ?? '';
 
         if ($j['kategori'] === 'siswa_aktif') {
-            $d = $this->db->table('detail_rencana_siswa')->where('id_jawaban', $idJ)->get()->getRowArray() ?? [];
+            $d = $detail['rencana_siswa'] ?? [];
 
             return [
                 'tab' => 'Rekap_Siswa',
                 'row' => [
-                    'NISN'                         => $j['nisn'],
-                    'Nama Lengkap'                 => $j['nama_lengkap'],
-                    'Jurusan'                      => $j['nama_jurusan'],
-                    'Kelas / Angkatan'             => $j['kelas'] ?: 'XII (' . $j['tahun_lulus'] . ')',
-                    'No. WA'                       => $j['no_wa'] ?? '',
-                    'Rencana Setelah Lulus'        => $j['status_utama'],
-                    'Target Pekerjaan / Perusahaan' => trim(($d['bidang_kerja_minat'] ?? '') . ($d['target_perusahaan'] ? ' - ' . $d['target_perusahaan'] : '')),
-                    'Lokasi Kerja'                 => $d['preferensi_lokasi'] ?? '',
-                    'Target Kampus'                => trim(($d['target_jenis_kampus'] ?? '') . ($d['target_nama_kampus'] ? ' - ' . $d['target_nama_kampus'] : '')),
-                    'Target Jurusan Kuliah'        => $d['target_prodi'] ?? '',
-                    'Siap Disalurkan BKK?'         => $d['siap_salur_bkk'] ?? '',
-                    'Waktu Isi'                    => $j['created_at'] ?? '',
+                    'NISN'                       => $j['nisn'],
+                    'Nama Lengkap'               => $j['nama_lengkap'],
+                    'Jurusan'                    => $j['nama_jurusan'] ?? '',
+                    'Kelas / Angkatan'           => $j['kelas'] ?: 'XII (' . $j['tahun_lulus'] . ')',
+                    'No. WA'                     => $j['no_wa'] ?? '',
+                    'Rencana Setelah Lulus'      => $j['status_utama'],
+                    'Bidang Kerja Diminati'      => $d['bidang_kerja_minat'] ?? '',
+                    'Target Perusahaan'          => $d['target_perusahaan'] ?? '',
+                    'Lokasi Kerja'               => $d['preferensi_lokasi'] ?? '',
+                    'Siap Disalurkan BKK?'       => $d['siap_salur_bkk'] ?? '',
+                    'Kesiapan Berkas'            => $d['kesiapan_berkas'] ?? '',
+                    'Target Jenis Kampus'        => $d['target_jenis_kampus'] ?? '',
+                    'Target Kampus'              => $d['target_nama_kampus'] ?? '',
+                    'Target Jurusan Kuliah'      => $d['target_prodi'] ?? '',
+                    'Kesesuaian Kuliah'          => $d['keselarasan_kuliah'] ?? '',
+                    'Jalur / Biaya Kuliah'       => $d['rencana_jalur_biaya'] ?? '',
+                    'Bidang Usaha Diminati'      => $d['bidang_usaha_minat'] ?? '',
+                    'Rencana Usaha'              => $d['rencana_nama_usaha'] ?? '',
+                    'Status Usaha'               => $d['status_usaha_saat_ini'] ?? '',
+                    'Alasan Belum Menentukan'    => $j['alasan_belum'] ?? '',
+                    'Siap Dihubungi BK?'         => $j['bersedia_dihubungi_bk'] ?? '',
+                    'Rata-rata Umpan Balik'      => $rata,
+                    'Detail Umpan Balik (1-15)'  => $ubTeks,
+                    'Saran Sekolah'              => $saran,
+                    'Waktu Isi'                  => $j['created_at'] ?? '',
                 ],
             ];
         }
 
-        $jabatanProdi = '';
-        $kesesuaian   = '';
-        if (in_array($j['status_utama'], ['bekerja', 'bekerja_kuliah'], true)) {
-            $b = $this->db->table('detail_bekerja')->where('id_jawaban', $idJ)->get()->getRowArray();
-            if ($b) {
-                $jabatanProdi = $b['jabatan'];
-                $kesesuaian   = $b['keselarasan_jurusan'];
-            }
-        } elseif (in_array($j['status_utama'], ['kuliah', 'wirausaha_kuliah'], true)) {
-            $k = $this->db->table('detail_kuliah')->where('id_jawaban', $idJ)->get()->getRowArray();
-            if ($k) {
-                $jabatanProdi = $k['jenjang'] . ' ' . $k['program_studi'];
-                $kesesuaian   = $k['keselarasan_jurusan'];
-            }
-        } elseif ($j['status_utama'] === 'wirausaha') {
-            $w = $this->db->table('detail_wirausaha')->where('id_jawaban', $idJ)->get()->getRowArray();
-            if ($w) {
-                $jabatanProdi = $w['bidang_usaha'];
-                $kesesuaian   = $w['keselarasan_jurusan'];
-            }
-        }
+        $b = $detail['bekerja'] ?? [];
+        $k = $detail['kuliah'] ?? [];
+        $w = $detail['wirausaha'] ?? [];
 
         return [
             'tab' => 'Rekap_Alumni',
             'row' => [
-                'NISN'                    => $j['nisn'],
-                'Nama Lengkap'            => $j['nama_lengkap'],
-                'Jurusan'                 => $j['nama_jurusan'],
-                'Tahun Lulus'             => (string) $j['tahun_lulus'],
-                'No. WA'                  => $j['no_wa'] ?? '',
-                'Status Utama'            => $j['status_utama'],
-                'Keterangan Hasil'        => $this->formatKeteranganHasil($j),
-                'Jabatan / Prodi / Bidang' => $jabatanProdi,
-                'Kesesuaian Jurusan'      => $kesesuaian,
-                'Waktu Isi'               => $j['created_at'] ?? '',
+                'NISN'                      => $j['nisn'],
+                'Nama Lengkap'              => $j['nama_lengkap'],
+                'Jurusan'                   => $j['nama_jurusan'] ?? '',
+                'Tahun Lulus'               => (string) $j['tahun_lulus'],
+                'No. WA'                    => $j['no_wa'] ?? '',
+                'Status Utama'              => $j['status_utama'],
+                'Nama Perusahaan'           => $b['nama_perusahaan'] ?? '',
+                'Jabatan'                   => $b['jabatan'] ?? '',
+                'Jenis Instansi'            => $b['jenis_instansi'] ?? '',
+                'Lokasi Kerja'              => $b['lokasi_kerja'] ?? '',
+                'Rentang Gaji'              => $b['rentang_gaji'] ?? '',
+                'Kesesuaian Kerja'          => $b['keselarasan_jurusan'] ?? '',
+                'Nama Kampus'               => $k['nama_kampus'] ?? '',
+                'Jenjang'                   => $k['jenjang'] ?? '',
+                'Program Studi'             => $k['program_studi'] ?? '',
+                'Kesesuaian Kuliah'         => $k['keselarasan_jurusan'] ?? '',
+                'Nama Usaha'                => $w['nama_usaha'] ?? '',
+                'Bidang Usaha'              => $w['bidang_usaha'] ?? '',
+                'Omzet Usaha'               => $w['rentang_omzet'] ?? '',
+                'Kesesuaian Usaha'          => $w['keselarasan_jurusan'] ?? '',
+                'Alasan Belum Bekerja'      => $j['alasan_belum'] ?? '',
+                'Siap Dihubungi BK?'        => $j['bersedia_dihubungi_bk'] ?? '',
+                'Rata-rata Umpan Balik'     => $rata,
+                'Detail Umpan Balik (1-15)' => $ubTeks,
+                'Saran Sekolah'             => $saran,
+                'Waktu Isi'                 => $j['created_at'] ?? '',
             ],
         ];
+    }
+
+    private function urlAman(string $url): bool
+    {
+        $p = parse_url($url);
+
+        return is_array($p)
+            && ($p['scheme'] ?? '') === 'https'
+            && in_array(strtolower((string) ($p['host'] ?? '')), ['script.google.com', 'script.googleusercontent.com'], true);
+    }
+
+    /**
+     * Netralkan formula berbahaya (CSV/Spreadsheet formula injection) pada isian pengguna.
+     */
+    public static function netralkanRumus(mixed $v): mixed
+    {
+        if (is_string($v) && $v !== '' && preg_match('/^[=+\-@\t\r]/', $v)) {
+            return "'" . $v;
+        }
+
+        return $v;
     }
 
     private function catatStatus(string $status): void
@@ -486,19 +611,30 @@ class GoogleSheetsSync
 
     private function postJson(string $url, array $payload): array
     {
+        if (! $this->urlAman($url)) {
+            return ['ok' => false, 'message' => 'URL Web App tidak valid (harus https://script.google.com).'];
+        }
+
         if (! function_exists('curl_init')) {
             return ['ok' => false, 'message' => 'Ekstensi cURL PHP tidak aktif.'];
         }
 
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_TIMEOUT        => 5,
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
-        ]);
+        $opts = [
+            CURLOPT_POST            => true,
+            CURLOPT_RETURNTRANSFER  => true,
+            CURLOPT_FOLLOWLOCATION  => true,
+            CURLOPT_TIMEOUT         => 8,
+            CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_MAXREDIRS       => 5,
+            CURLOPT_HTTPHEADER      => ['Content-Type: application/json'],
+            CURLOPT_POSTFIELDS      => json_encode($payload, JSON_UNESCAPED_UNICODE),
+        ];
+        if (defined('CURLSSLOPT_NATIVE_CA') && empty(ini_get('curl.cainfo'))) {
+            $opts[CURLOPT_SSL_OPTIONS] = CURLSSLOPT_NATIVE_CA;
+        }
+        curl_setopt_array($ch, $opts);
 
         $body = curl_exec($ch);
         $err  = curl_error($ch);
@@ -519,16 +655,27 @@ class GoogleSheetsSync
 
     private function getJson(string $url): array
     {
+        if (! $this->urlAman($url)) {
+            return ['ok' => false, 'message' => 'URL Web App tidak valid (harus https://script.google.com).'];
+        }
+
         if (! function_exists('curl_init')) {
             return ['ok' => false, 'message' => 'Ekstensi cURL PHP tidak aktif.'];
         }
 
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_TIMEOUT        => 8,
-        ]);
+        $opts = [
+            CURLOPT_RETURNTRANSFER  => true,
+            CURLOPT_FOLLOWLOCATION  => true,
+            CURLOPT_TIMEOUT         => 8,
+            CURLOPT_PROTOCOLS       => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_MAXREDIRS       => 5,
+        ];
+        if (defined('CURLSSLOPT_NATIVE_CA') && empty(ini_get('curl.cainfo'))) {
+            $opts[CURLOPT_SSL_OPTIONS] = CURLSSLOPT_NATIVE_CA;
+        }
+        curl_setopt_array($ch, $opts);
 
         $body = curl_exec($ch);
         $err  = curl_error($ch);

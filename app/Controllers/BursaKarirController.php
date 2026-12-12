@@ -92,7 +92,13 @@ class BursaKarirController extends BaseController
      */
     public function verifikasi()
     {
-        $identitas = preg_replace('/\D/', '', (string) $this->request->getPost('identitas'));
+        if (! $this->lajuAman('bursa-ip|' . $this->request->getIPAddress(), 15, 300)) {
+            return redirect()->to('/bursa-karir')
+                ->with('error_verif', 'Terlalu banyak percobaan. Silakan coba lagi dalam beberapa menit.');
+        }
+
+        $pesanGagal = 'Data belum ditemukan atau Anda belum mengisi Study Tracer tahun ' . date('Y') . '. Klik "Isi Study Tracer Sekarang" untuk membuka akses.';
+        $identitas  = preg_replace('/\D/', '', (string) $this->request->getPost('identitas'));
         if ($identitas === '' || ! in_array(strlen($identitas), [10, 16], true)) {
             return redirect()->to('/bursa-karir')
                 ->with('error_verif', 'Masukkan 10 digit NISN atau 16 digit NIK yang valid.');
@@ -106,9 +112,9 @@ class BursaKarirController extends BaseController
             ->get()
             ->getRowArray();
 
+        // Pesan seragam: tidak membocorkan apakah NISN/NIK terdaftar atau belum
         if (! $responden) {
-            return redirect()->to('/bursa-karir')
-                ->with('error_verif', 'NISN / NIK belum ditemukan. Silakan isi Study Tracer terlebih dahulu.');
+            return redirect()->to('/bursa-karir')->with('error_verif', $pesanGagal);
         }
 
         $tahunBerjalan = date('Y');
@@ -118,15 +124,14 @@ class BursaKarirController extends BaseController
             ->countAllResults() > 0;
 
         if (! $sudahIsi) {
-            return redirect()->to('/bursa-karir')
-                ->with('error_verif', 'Anda tercatat belum mengisi Study Tracer tahun ' . $tahunBerjalan . '. Klik tombol "Isi Study Tracer Sekarang" untuk membuka akses.');
+            return redirect()->to('/bursa-karir')->with('error_verif', $pesanGagal);
         }
 
+        session()->regenerate();
         session()->set('bursa_unlocked', true);
-        session()->set('bursa_nama', $responden['nama_lengkap']);
 
         return redirect()->to('/bursa-karir')
-            ->with('success', 'Verifikasi berhasil! Selamat datang, ' . $responden['nama_lengkap'] . '. Seluruh info lowongan kerja kini terbuka.');
+            ->with('success', 'Verifikasi berhasil! Seluruh info lowongan kerja kini terbuka.');
     }
 
     private function isUnlocked(): bool
